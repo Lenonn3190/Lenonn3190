@@ -1,0 +1,59 @@
+# Configuração para WEBCAM DE FRENTE PARA A PORTA (câmera dentro da sala,
+# olhando para a porta). Uso:
+#   cp config/config.frente-porta.yaml config/config.yaml
+#   python -m app
+#
+# Quem ENTRA vem na direção da câmera: os pés descem na imagem.
+# Quem SAI se afasta da câmera: os pés sobem na imagem.
+# Por isso: detector YOLO + anchor "bottom" (pés) + cerca HORIZONTAL no chão,
+# logo depois da porta, do lado de dentro, com a seta apontando para baixo.
+
+event_name: "Meu Evento"
+
+rooms:
+  - id: sala-principal
+    name: Sala Principal
+    capacity: 100
+
+cameras:
+  - id: cam-porta
+    name: Porta (webcam frontal)
+    source: "0"            # 0 = primeira webcam USB; troque por "1" se houver outra
+    detector: yolo         # MOG2 não serve para câmera frontal (pessoas se sobrepõem)
+    anchor: bottom         # o lado da cerca é decidido pela posição dos pés
+    frame_width: 960
+    max_fps: 15
+
+fences:
+  # Linha no chão a ~1/3 da altura a partir de baixo, cobrindo a largura da porta.
+  # p1 à esquerda, p2 à direita: o lado "right" do vetor é PARA BAIXO na imagem
+  # (perto da câmera = dentro da sala). Ajuste a posição pelo painel.
+  - id: cerca-porta
+    name: Porta
+    camera_id: cam-porta
+    room_id: sala-principal
+    p1: [0.2, 0.7]
+    p2: [0.8, 0.7]
+    inside_side: right
+
+yolo:
+  model_path: models/yolov8n.onnx
+  layout: v8
+  input_size: 640
+  confidence: 0.45
+  nms_threshold: 0.45
+
+tracker:
+  max_distance_ratio: 0.15  # pessoa perto da câmera "anda" mais pixels por quadro
+  max_disappeared: 10
+  min_hits: 3
+
+counting:
+  hysteresis_ratio: 0.02
+  clamp_occupancy_at_zero: true
+
+server:
+  host: 0.0.0.0
+  port: 8000
+  database_path: data/contador.db
+  jpeg_quality: 75

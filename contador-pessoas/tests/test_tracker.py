@@ -49,3 +49,31 @@ def test_far_detection_creates_new_track():
     tracker.update([det(10, 10)])
     tracker.update([det(300, 300)])
     assert sorted(t.id for t in tracker.tracks) == [1, 2]
+
+
+def test_frontal_camera_person_walking_toward_camera_counts_entry():
+    """Câmera de frente para a porta: quem entra vem na direção da câmera, então a caixa
+    cresce e os pés descem na imagem. Cerca horizontal no chão + anchor "bottom"."""
+    from app.vision.geometry import Direction, LineCrossingCounter
+
+    tracker = CentroidTracker(max_distance=120, max_disappeared=5, min_hits=2)
+    # Cerca de (100, 400) a (540, 400): vetor para a direita, logo o lado de baixo
+    # (perto da câmera, dentro da sala) é o lado direito (+1).
+    fence = LineCrossingCounter((100.0, 400.0), (540.0, 400.0), inside_side=1, hysteresis=8.0)
+
+    def run(frames):
+        results = []
+        for bbox in frames:
+            tracker.update([Detection(bbox)])
+            for track in tracker.confirmed():
+                if (r := fence.update(track.id, track.anchor("bottom"))) is not None:
+                    results.append(r)
+        for _ in range(10):  # some do quadro
+            tracker.update([])
+        return results
+
+    # Entrando: começa pequena no vão da porta e vem crescendo até perto da câmera.
+    entering = [(300 - 2 * i, 150 + 2 * i, 40 + 4 * i, 200 + 8 * i) for i in range(30)]
+    assert run(entering) == [Direction.IN]
+    # Saindo: o caminho inverso (de costas para a câmera, diminuindo).
+    assert run(list(reversed(entering))) == [Direction.OUT]

@@ -105,6 +105,34 @@ YOLO11 também funciona (`layout: v8`). Para YOLOv5, use `layout: v5` em `yolo:`
    **"Presentes agora"** = soma da ocupação de todas as salas. Cadastre salas que não se sobrepõem.
 7. Passagens entre duas salas monitoradas (cerca com "sala do outro lado") não contam como novas entradas no evento.
 
+## Webcam de frente para a porta (configuração pronta)
+
+Se a webcam fica **dentro da sala olhando para a porta**:
+
+```bash
+cp config/config.frente-porta.yaml config/config.yaml
+# gere models/yolov8n.onnx (seção "Modelo YOLO") e então:
+python -m app
+```
+
+Nessa montagem, quem **entra** vem na direção da câmera (os pés **descem** na imagem) e quem **sai** se afasta
+(os pés **sobem**). Por isso o preset usa:
+
+- `detector: yolo`: o MOG2 não serve de frente, porque as pessoas se sobrepõem.
+- `anchor: bottom`: a posição dos **pés** decide de que lado da cerca a pessoa está.
+- Cerca **horizontal no chão**, logo depois da porta, do lado de dentro, cobrindo toda a largura do vão, com a
+  **seta verde apontando para baixo** (para a câmera). Se a seta estiver para cima, clique em "Inverter sentido".
+
+Instalação recomendada:
+
+- Prenda a webcam **alta** (2,2 a 3 m) e **inclinada para baixo** (30° a 45°), não na altura do rosto. Assim, quem
+  vem atrás não fica escondido e os pés aparecem.
+- O **chão** dos dois lados da cerca precisa aparecer inteiro na imagem (cerca de 1 m antes e 1 m depois da linha).
+- Não desenhe a cerca no batente nem do lado de fora: quem só passa pelo corredor e aparece pelo vão da porta
+  não deve cruzá-la.
+- Se a porta der para a rua ou para uma janela clara, ajuste a exposição da webcam. Contraluz deixa as pessoas
+  escuras e piora a detecção.
+
 ## Dicas de instalação da câmera
 
 - **Câmera de teto** apontada para baixo, sobre a porta, é a configuração mais precisa: as pessoas não se escondem
