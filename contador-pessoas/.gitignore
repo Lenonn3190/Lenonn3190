@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+# Dados locais: banco, configuração editada pelo painel e modelos
+data/
+config/config.yaml
+models/*.onnx
+.env

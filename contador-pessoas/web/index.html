@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contador de Pessoas</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%236d5efc'/><circle cx='16' cy='11' r='5' fill='white'/><path d='M7 27c0-5 4-9 9-9s9 4 9 9' fill='white'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand__logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg>
+      </span>
+      <div>
+        <p class="brand__kicker">Contagem de público</p>
+        <h1 class="brand__event" id="event-name">—</h1>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab is-active" role="tab" data-view="dashboard" aria-selected="true">Painel</button>
+      <button class="tab" role="tab" data-view="setup" aria-selected="false">Cercas &amp; Salas</button>
+    </nav>
+    <div class="topbar__meta">
+      <span class="since" id="since" title="Início da contagem">—</span>
+      <span class="pill" id="conn"><span class="dot"></span><span class="pill__label">Conectando</span></span>
+      <span class="clock" id="clock">--:--</span>
+      <button class="icon-btn" id="btn-tv" title="Modo TV (tela cheia)" aria-label="Modo TV">
+        <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ======================= PAINEL ======================= -->
+    <section class="view is-active" id="view-dashboard" role="tabpanel">
+      <div class="kpis">
+        <article class="kpi kpi--hero">
+          <p class="kpi__label">Presentes agora</p>
+          <p class="kpi__value" id="kpi-present">0</p>
+          <p class="kpi__hint" id="kpi-present-hint">em todas as salas</p>
+        </article>
+        <article class="kpi">
+          <p class="kpi__label">Já entraram</p>
+          <p class="kpi__value" id="kpi-entries">0</p>
+          <p class="kpi__hint">total desde o início</p>
+        </article>
+        <article class="kpi">
+          <p class="kpi__label">Saídas</p>
+          <p class="kpi__value" id="kpi-exits">0</p>
+          <p class="kpi__hint">total desde o início</p>
+        </article>
+        <article class="kpi">
+          <p class="kpi__label">Pico de público</p>
+          <p class="kpi__value" id="kpi-peak">0</p>
+          <p class="kpi__hint">máximo simultâneo</p>
+        </article>
+      </div>
+
+      <h2 class="section-title">Salas</h2>
+      <div class="rooms" id="rooms"></div>
+
+      <div class="grid-2">
+        <article class="card">
+          <header class="card__head">
+            <h2>Ocupação ao longo do tempo</h2>
+            <div class="legend">
+              <span><i class="sw sw--present"></i>Presentes</span>
+              <span><i class="sw sw--entries"></i>Entradas acumuladas</span>
+            </div>
+          </header>
+          <div class="chart-wrap"><canvas id="chart"></canvas><div class="chart-tip" id="chart-tip" hidden></div></div>
+        </article>
+        <article class="card">
+          <header class="card__head"><h2>Movimento em tempo real</h2></header>
+          <ol class="feed" id="feed"><li class="feed__empty">Aguardando movimentações…</li></ol>
+        </article>
+      </div>
+
+      <h2 class="section-title">Câmeras</h2>
+      <div class="cameras" id="cameras"></div>
+    </section>
+
+    <!-- ======================= CONFIGURAÇÃO ======================= -->
+    <section class="view" id="view-setup" role="tabpanel" hidden>
+      <div class="setup">
+        <aside class="setup__side">
+          <article class="card">
+            <header class="card__head"><h2>Evento</h2></header>
+            <form id="form-event" class="form">
+              <label>Nome do evento
+                <input name="event_name" required maxlength="120" placeholder="Ex.: Congresso 2027">
+              </label>
+              <button class="btn btn--primary" type="submit">Salvar nome</button>
+            </form>
+            <div class="divider"></div>
+            <div class="row">
+              <a class="btn" href="/api/export.csv" download>Exportar CSV</a>
+              <button class="btn btn--danger" id="btn-reset" type="button">Zerar contagem</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <header class="card__head"><h2>Salas</h2></header>
+            <ul class="list" id="room-list"></ul>
+            <form id="form-room" class="form form--inline">
+              <input name="name" required maxlength="80" placeholder="Nova sala">
+              <input name="capacity" type="number" min="1" placeholder="Lotação">
+              <button class="btn btn--primary" type="submit">Adicionar</button>
+            </form>
+          </article>
+
+          <article class="card" id="fence-panel">
+            <header class="card__head"><h2>Cerca selecionada</h2></header>
+            <p class="muted" id="fence-empty">Clique em uma cerca na imagem ou desenhe uma nova.</p>
+            <form id="form-fence" class="form" hidden>
+              <label>Nome <input name="name" required maxlength="80"></label>
+              <label>Sala (lado de dentro)
+                <select name="room_id" required></select>
+              </label>
+              <label>Sala do outro lado <small>(opcional, cerca entre salas)</small>
+                <select name="outside_room_id"></select>
+              </label>
+              <label class="check"><input type="checkbox" name="enabled"> Ativa</label>
+              <div class="row">
+                <button class="btn" type="button" id="btn-flip">⇄ Inverter sentido</button>
+                <button class="btn btn--primary" type="submit">Salvar</button>
+              </div>
+              <button class="btn btn--ghost-danger" type="button" id="btn-delete-fence">Excluir cerca</button>
+            </form>
+          </article>
+        </aside>
+
+        <article class="card setup__main">
+          <header class="card__head">
+            <h2>Editor de cercas virtuais</h2>
+            <div class="row">
+              <select id="camera-select" aria-label="Câmera"></select>
+              <button class="btn btn--primary" id="btn-draw" type="button">+ Desenhar cerca</button>
+            </div>
+          </header>
+          <p class="muted help" id="editor-help">
+            Desenhe a cerca na passagem (porta, catraca, corredor). A <b class="c-in">seta verde</b> aponta para
+            <b>dentro</b> da sala: cruzar nesse sentido soma, no sentido contrário subtrai. Arraste as pontas para ajustar.
+          </p>
+          <div class="editor" id="editor">
+            <img id="editor-img" alt="Imagem ao vivo da câmera">
+            <canvas id="editor-canvas"></canvas>
+            <div class="editor__msg" id="editor-msg" hidden></div>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="dlg-reset" class="dialog">
+    <form method="dialog" class="form">
+      <h2>Zerar contagem?</h2>
+      <p class="muted">Uma nova contagem começa do zero. O histórico atual continua salvo no banco.</p>
+      <label>Nome do evento (opcional)
+        <input name="event_name" maxlength="120" placeholder="Manter o nome atual">
+      </label>
+      <div class="row row--end">
+        <button class="btn" value="cancel">Cancelar</button>
+        <button class="btn btn--danger" value="confirm">Zerar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

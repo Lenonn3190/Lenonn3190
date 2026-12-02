@@ -1,0 +1,58 @@
+# Configuração do Contador de Pessoas.
+# Copie para config/config.yaml (o servidor faz isso sozinho na 1ª execução).
+# Nome do evento, salas e cercas também podem ser editados pelo painel web.
+
+event_name: "Meu Evento"   # ou defina a variável de ambiente EVENT_NAME
+
+rooms:
+  - id: sala-principal
+    name: Sala Principal
+    capacity: 50           # opcional: habilita barra de lotação e alerta
+
+cameras:
+  - id: cam-1
+    name: Porta principal
+    # "0" = webcam | "rtsp://usuario:senha@ip:554/stream" | "videos/porta.mp4"
+    # "synthetic" = cena simulada para demonstração
+    source: synthetic
+    detector: mog2         # yolo (recomendado, precisa do modelo) | mog2 (câmera de teto) | hog (só OpenCV 4)
+    anchor: center         # center (câmera de teto) | bottom (câmera em ângulo: usa os pés)
+    frame_width: 960
+    max_fps: 15
+
+fences:
+  - id: cerca-porta
+    name: Porta
+    camera_id: cam-1
+    room_id: sala-principal
+    p1: [0.5, 0.15]        # coordenadas normalizadas (0..1)
+    p2: [0.5, 0.85]
+    inside_side: left      # p1→p2 aponta para baixo; a "esquerda" dele é o lado direito da tela
+
+yolo:
+  model_path: models/yolov8n.onnx
+  layout: v8               # v8 (YOLOv8/YOLO11) | v5 (YOLOv5)
+  input_size: 640
+  confidence: 0.4
+  nms_threshold: 0.45
+
+mog2:
+  history: 300
+  var_threshold: 32
+  min_area_ratio: 0.0015
+  max_area_ratio: 0.25
+
+tracker:
+  max_distance_ratio: 0.12
+  max_disappeared: 12
+  min_hits: 3
+
+counting:
+  hysteresis_ratio: 0.015
+  clamp_occupancy_at_zero: true
+
+server:
+  host: 0.0.0.0
+  port: 8000
+  database_path: data/contador.db
+  jpeg_quality: 75

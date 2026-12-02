@@ -1,0 +1,188 @@
+# Contador de Pessoas — cercas virtuais com OpenCV
+
+Sistema de visão computacional que conta pessoas entrando e saindo de salas.
+Você desenha **cercas virtuais** sobre a imagem da câmera; quem atravessa a
+cerca no sentido de **entrada** soma 1 e quem atravessa no sentido de **saída**
+subtrai 1. Um **painel web em tempo real** mostra quantas pessoas estão em cada
+sala agora e o total que já entrou desde o início da contagem.
+
+O **nome do evento é parametrizável** (pelo painel, pelo `config.yaml` ou pela
+variável `EVENT_NAME`), então dá para deixar para definir depois.
+
+```
+Câmera ──► Detecção (YOLO/MOG2) ──► Rastreio (IDs) ──► Cercas ──► Contagem ──► SQLite
+                                                                     │
+                                         Painel (HTML/CSS/JS) ◄── WebSocket + MJPEG
+```
+
+## Funcionalidades
+
+- **Cercas virtuais desenhadas no navegador**: clique em dois pontos sobre o vídeo, arraste as pontas para ajustar e
+  use "Inverter sentido". Uma seta verde mostra para que lado é "dentro".
+- **Várias salas e várias câmeras**; uma sala pode ter várias portas (cercas).
+- **Cerca entre duas salas** (`Sala do outro lado`): entrar em uma conta como sair da outra, sem inflar o total do evento.
+- **Painel em tempo real** (WebSocket): presentes agora, total que já entrou, saídas, pico de público, lotação por sala
+  (com alerta "quase cheia" / "lotada"), gráfico de ocupação e feed de movimentos.
+- **Modo TV** (tela cheia) para exibir em telão; layout responsivo para celular.
+- **Ajuste manual** (+1/−1) por sala para o operador corrigir a contagem.
+- **Persistência**: cada movimento é gravado no SQLite. Se o servidor reiniciar, a contagem continua de onde parou.
+- **Zerar contagem** abre uma nova sessão (o histórico anterior continua no banco).
+- **Exportação CSV** (abre direto no Excel).
+- **Token de administrador** opcional para proteger as alterações.
+
+## Como rodar
+
+Requisitos: Python 3.11+.
+
+```bash
+cd contador-pessoas
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+python -m app                      # abre em http://localhost:8000
+```
+
+Na primeira execução o servidor cria `config/config.yaml` a partir de `config/config.example.yaml`. A configuração de
+exemplo usa uma **câmera simulada** (`source: synthetic`) com pessoas atravessando uma porta, para você ver o sistema
+funcionando sem câmera nenhuma.
+
+Definindo o nome do evento na hora de subir:
+
+```bash
+EVENT_NAME="Congresso 2027" python -m app
+```
+
+### Usando uma câmera de verdade
+
+Edite `config/config.yaml`:
+
+```yaml
+cameras:
+  - id: cam-1
+    name: Porta principal
+    source: "0"                                  # webcam USB
+    # source: "rtsp://usuario:senha@192.168.0.10:554/stream1"   # câmera IP
+    # source: "videos/porta.mp4"                 # arquivo de vídeo
+    detector: yolo
+    anchor: bottom
+```
+
+Ou apenas `CAMERA_SOURCE=0 python -m app` para trocar a fonte da primeira câmera.
+
+Depois abra **Cercas & Salas** no painel, cadastre as salas e desenhe as cercas sobre a imagem.
+
+### Escolhendo o detector
+
+| Detector | Quando usar | Observações |
+|---|---|---|
+| `yolo` | Câmera em ângulo (vista frontal/diagonal), ambientes movimentados | Mais preciso. Precisa do modelo ONNX (abaixo). Use `anchor: bottom` (pés). |
+| `mog2` | Câmera **de teto** (vista de cima), fundo estável | Não precisa de modelo. Pessoas muito juntas podem virar um só blob. Use `anchor: center`. |
+| `hog` | Só como alternativa no OpenCV 4.x | Removido no OpenCV 5. |
+
+#### Modelo YOLO
+
+O detector `yolo` usa o `cv2.dnn` do OpenCV para rodar um modelo YOLO exportado para ONNX. Para gerar o arquivo:
+
+```bash
+pip install ultralytics            # só para exportar; não é necessário em produção
+yolo export model=yolov8n.pt format=onnx opset=12 imgsz=640
+mv yolov8n.onnx models/
+```
+
+YOLO11 também funciona (`layout: v8`). Para YOLOv5, use `layout: v5` em `yolo:` no `config.yaml`.
+
+## Regras de contagem
+
+1. Cada cerca é um segmento de reta. Atravessar no sentido da **seta verde** (para dentro) = **entrada** (+1);
+   no sentido contrário = **saída** (−1).
+2. Só conta quem atravessa o **segmento** — quem passa ao lado da porta, fora da linha, não é contado.
+3. **Zona morta (histerese)** em volta da linha: quem para em cima da cerca e "balança" não gera contagens repetidas.
+   Ajuste em `counting.hysteresis_ratio`.
+4. Uma pessoa só é considerada após aparecer em `tracker.min_hits` quadros seguidos (filtra ruído).
+5. A ocupação nunca fica negativa (`counting.clamp_occupancy_at_zero`). A saída ainda é registrada no histórico.
+6. **"Já entraram"** = todas as entradas desde o início da contagem (não diminui com as saídas).
+   **"Presentes agora"** = soma da ocupação de todas as salas. Cadastre salas que não se sobrepõem.
+7. Passagens entre duas salas monitoradas (cerca com "sala do outro lado") não contam como novas entradas no evento.
+
+## Dicas de instalação da câmera
+
+- **Câmera de teto** apontada para baixo, sobre a porta, é a configuração mais precisa: as pessoas não se escondem
+  umas atrás das outras.
+- Desenhe a cerca **atravessando toda a passagem**, um pouco para dentro ou para fora da porta (não exatamente no
+  batente, onde a detecção oscila).
+- Com câmera em ângulo, use `anchor: bottom` para que a posição dos pés defina o lado da cerca.
+- Evite contraluz (janela/porta de vidro ao fundo) e garanta iluminação constante, principalmente com `mog2`.
+
+## API
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/stats` | Estado atual (totais e salas) |
+| GET | `/api/history` | Série temporal de ocupação |
+| GET | `/api/events?limit=20` | Últimos movimentos |
+| GET | `/api/config` | Evento, salas, câmeras e cercas |
+| GET | `/api/health` | Saúde do serviço e das câmeras |
+| GET | `/api/export.csv` | Movimentos da contagem atual em CSV |
+| GET | `/api/cameras/{id}/stream` | Vídeo ao vivo anotado (MJPEG) |
+| GET | `/api/cameras/{id}/snapshot.jpg` | Último quadro |
+| PUT | `/api/settings` | `{"event_name": "..."}` |
+| POST/PUT/DELETE | `/api/rooms[/{id}]` | Salas |
+| POST/PUT/DELETE | `/api/fences[/{id}]` | Cercas |
+| POST | `/api/rooms/{id}/adjust` | `{"delta": 1}` ou `{"delta": -1}` — correção manual |
+| POST | `/api/reset` | Zera a contagem (`{"event_name": "..."}` opcional) |
+| WS | `/ws` | Atualizações em tempo real |
+
+Documentação interativa em `http://localhost:8000/docs`.
+
+Se `ADMIN_TOKEN` estiver definido, as rotas que alteram dados exigem o header `X-Admin-Token` (o painel pede o token
+na primeira alteração e o guarda no navegador). As rotas de leitura continuam abertas para o telão.
+
+## Variáveis de ambiente
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `EVENT_NAME` | do `config.yaml` | Nome do evento (tem prioridade sobre o arquivo a cada início) |
+| `CONFIG_PATH` | `config/config.yaml` | Arquivo de configuração |
+| `DB_PATH` | `data/contador.db` | Banco SQLite |
+| `CAMERA_SOURCE` | — | Substitui a fonte da primeira câmera |
+| `HOST` / `PORT` | `0.0.0.0` / `8000` | Endereço do servidor |
+| `ADMIN_TOKEN` | — | Protege as rotas de alteração |
+| `LOG_LEVEL` | `INFO` | Nível de log |
+
+## Docker
+
+```bash
+docker build -t contador-pessoas .
+docker run -p 8000:8000 -e EVENT_NAME="Meu Evento" \
+  -v $(pwd)/data:/app/data -v $(pwd)/models:/app/models contador-pessoas
+```
+
+Para webcam USB no Linux, acrescente `--device /dev/video0`.
+
+## Estrutura do projeto
+
+```
+app/
+  config.py            # modelos de configuração (Pydantic) + gravação atômica do YAML
+  main.py              # monta o FastAPI e inicia câmeras/serviços
+  vision/
+    sources.py         # webcam / RTSP / arquivo / cena simulada (com reconexão)
+    detectors.py       # YOLO ONNX (cv2.dnn), MOG2, HOG
+    tracker.py         # rastreador por centróide com predição de velocidade
+    geometry.py        # cruzamento de cerca com histerese (puro, testável)
+    pipeline.py        # thread por câmera: detecta → rastreia → conta → anota vídeo
+  domain/counter.py    # regras de ocupação, totais e sessões
+  storage/repository.py# SQLite (sessões e eventos)
+  api/                 # rotas REST, WebSocket e esquemas de entrada
+web/                   # painel: HTML, CSS e JavaScript (módulos ES, sem build)
+tests/                 # pytest: geometria, rastreador, regras, detector e API
+```
+
+## Desenvolvimento
+
+```bash
+pip install -r requirements-dev.txt
+pytest                 # testes
+ruff check . && ruff format --check .
+```
