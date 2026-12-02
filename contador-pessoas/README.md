@@ -74,6 +74,11 @@ Outras dicas:
 - Na primeira execução o **Firewall do Windows** pergunta se o Python pode usar a rede. Permita em **redes
   privadas** para abrir o painel em outro computador ou TV da mesma rede: `http://IP-DESTE-PC:8000` (o IP aparece
   em `ipconfig`, linha "Endereço IPv4").
+- **Porta 8000 ocupada?** O contador escolhe sozinho a próxima porta livre (8001, 8002...) e abre o navegador
+  nela. O endereço certo aparece na janela preta ("Painel: http://localhost:..."). Se o contador já estiver aberto,
+  ele não abre uma segunda cópia: só abre o painel existente. Para usar sempre uma porta fixa, mude `port:` em
+  `server:` no `config\config.yaml`. Para descobrir qual programa está na 8000: `netstat -ano | findstr :8000`
+  (o último número é o PID, que aparece no Gerenciador de Tarefas, aba Detalhes).
 - O nome do evento pode ser trocado no próprio painel. Para defini-lo ao iniciar, edite `event_name` no
   `config\config.yaml`.
 - Para usar o terminal (PowerShell) em vez dos `.bat`:

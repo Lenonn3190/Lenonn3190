@@ -35,8 +35,8 @@ if not exist "models\yolov8n.onnx" (
   echo.
 )
 
-echo Abrindo o painel em http://localhost:8000  ^(feche esta janela para parar^)
-start "" /min cmd /c "timeout /t 5 >nul & start http://localhost:8000"
+echo Iniciando... o painel abre sozinho no navegador ^(feche esta janela para parar^)
+set "OPEN_BROWSER=1"
 ".venv\Scripts\python.exe" -m app
 goto fim
 
