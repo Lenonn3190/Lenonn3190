@@ -15,6 +15,7 @@ import os
 import re
 import tempfile
 import threading
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Literal
@@ -33,7 +34,9 @@ def new_id(prefix: str) -> str:
 
 
 def slugify(text: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    # "Auditório Ç" -> "auditorio-c" (remove acentos antes de filtrar)
+    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")
     return slug or new_id("id")
 
 

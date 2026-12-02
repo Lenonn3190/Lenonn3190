@@ -23,7 +23,9 @@ Câmera ──► Detecção (YOLO/MOG2) ──► Rastreio (IDs) ──► Cerc
 - **Cerca entre duas salas** (`Sala do outro lado`): entrar em uma conta como sair da outra, sem inflar o total do evento.
 - **Painel em tempo real** (WebSocket): presentes agora, total que já entrou, saídas, pico de público, lotação por sala
   (com alerta "quase cheia" / "lotada"), gráfico de ocupação e feed de movimentos.
-- **Modo TV** (tela cheia) para exibir em telão; layout responsivo para celular.
+- **Modo telão** (botão de tela cheia, ou abra `http://endereço:8000/#tv` em uma smart TV): vídeo ao vivo com as
+  cercas e as pessoas desenhadas, número de presentes em destaque, avisos animados de "+1 Entrada / −1 Saída" sobre
+  o vídeo e lotação por sala. Tema claro/escuro e layout responsivo para celular.
 - **Ajuste manual** (+1/−1) por sala para o operador corrigir a contagem.
 - **Persistência**: cada movimento é gravado no SQLite. Se o servidor reiniciar, a contagem continua de onde parou.
 - **Zerar contagem** abre uma nova sessão (o histórico anterior continua no banco).

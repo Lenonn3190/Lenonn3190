@@ -1,7 +1,20 @@
 // Gráfico de linhas em degrau (canvas puro, sem dependências).
 import { timeFmt, fmt } from "./ui.js";
 
-const COLORS = { present: "#9b8cff", entries: "#34d399", grid: "rgba(255,255,255,0.06)", text: "#8d93a8" };
+let COLORS = {};
+
+/** Lê as cores do tema atual (variáveis CSS), para o gráfico seguir o claro/escuro. */
+function readColors() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
+  COLORS = {
+    present: v("--c-present", "#a395ff"),
+    entries: v("--c-entries", "#34d399"),
+    grid: v("--grid", "rgba(255,255,255,0.06)"),
+    text: v("--muted", "#858aa3"),
+    cursor: v("--line-strong", "rgba(255,255,255,0.2)"),
+  };
+}
 
 export class OccupancyChart {
   constructor(canvas, tip) {
@@ -29,6 +42,7 @@ export class OccupancyChart {
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
+    readColors();
     if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -73,7 +87,7 @@ export class OccupancyChart {
       const ts = t0 + ((this.hoverX - pad.l) / (w - pad.l - pad.r)) * (t1 - t0);
       let p = pts[0];
       for (const q of pts) { if (q.ts <= ts) p = q; else break; }
-      ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = COLORS.cursor; ctx.setLineDash([4, 4]);
       ctx.beginPath(); ctx.moveTo(this.hoverX, pad.t); ctx.lineTo(this.hoverX, h - pad.b); ctx.stroke(); ctx.setLineDash([]);
       this.tip.hidden = false;
       this.tip.style.left = `${this.hoverX}px`;
@@ -93,7 +107,7 @@ export class OccupancyChart {
     if (fill) {
       ctx.lineTo(x(pts.at(-1).ts), baseY); ctx.lineTo(x(pts[0].ts), baseY); ctx.closePath();
       const grad = ctx.createLinearGradient(0, 0, 0, baseY);
-      grad.addColorStop(0, "rgba(155,140,255,0.35)"); grad.addColorStop(1, "rgba(155,140,255,0)");
+      grad.addColorStop(0, withAlpha(color, 0.32)); grad.addColorStop(1, withAlpha(color, 0));
       ctx.fillStyle = grad; ctx.fill();
     }
   }
@@ -105,4 +119,12 @@ function niceStep(v) {
   const exp = 10 ** Math.floor(Math.log10(v));
   for (const m of [1, 2, 5, 10]) if (m * exp >= v) return m * exp;
   return 10 * exp;
+}
+
+/** "#rrggbb" + alfa -> "rgba(...)" (para o degradê sob a linha). */
+function withAlpha(hex, alpha) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const n = Number.parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 }

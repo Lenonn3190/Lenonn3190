@@ -307,8 +307,15 @@ export class FenceEditor {
     ctx.lineTo(tip[0] - 12 * Math.cos(ang - 0.45), tip[1] - 12 * Math.sin(ang - 0.45));
     ctx.lineTo(tip[0] - 12 * Math.cos(ang + 0.45), tip[1] - 12 * Math.sin(ang + 0.45));
     ctx.closePath(); ctx.fill();
-    ctx.font = "600 12px Inter, sans-serif"; ctx.textAlign = "center";
-    ctx.fillText("ENTRA", tip[0] + nx * 16, tip[1] + ny * 16 + 4);
+    // Etiqueta "ENTRADA" logo depois da ponta, sem cobrir a seta.
+    ctx.font = "700 11px Inter, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const etw = ctx.measureText("ENTRADA").width, eth = 11, epad = 6;
+    const reach = 8 + Math.abs(nx) * (etw / 2 + epad) + Math.abs(ny) * (eth / 2 + epad);
+    const [lx0, ly0] = [tip[0] + nx * reach, tip[1] + ny * reach];
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
+    roundRect(ctx, lx0 - etw / 2 - epad, ly0 - eth / 2 - 4, etw + 2 * epad, eth + 8, 6); ctx.fill();
+    ctx.fillStyle = COLORS.inside; ctx.fillText("ENTRADA", lx0, ly0 + 0.5);
+    ctx.textBaseline = "alphabetic";
 
     // Pontas
     for (const p of [a, b]) {

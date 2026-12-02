@@ -24,10 +24,38 @@ from app.vision.tracker import CentroidTracker
 
 log = logging.getLogger(__name__)
 
-COLOR_FENCE = (255, 200, 60)
-COLOR_IN = (120, 220, 90)
-COLOR_OUT = (80, 110, 255)
-COLOR_TRACK = (255, 255, 255)
+# Paleta do painel (em BGR, como o OpenCV usa)
+COLOR_FENCE = (77, 211, 252)  # âmbar  #fcd34d
+COLOR_IN = (153, 211, 52)  # verde  #34d399
+COLOR_OUT = (133, 113, 251)  # rosa   #fb7185
+COLOR_TRACK = (255, 149, 163)  # violeta #a395ff
+COLOR_ANCHOR = (238, 211, 34)  # ciano  #22d3ee
+COLOR_LABEL_BG = (36, 20, 18)
+FONT = cv2.FONT_HERSHEY_DUPLEX
+
+
+def _label(frame: np.ndarray, text: str, org: tuple[int, int], scale: float, color=(255, 255, 255), bg=None) -> None:
+    """Texto sobre uma "pílula" escura semitransparente, legível em qualquer fundo."""
+    thickness = max(1, round(scale * 1.6))
+    (tw, th), base = cv2.getTextSize(text, FONT, scale, thickness)
+    pad = max(4, round(8 * scale))
+    x = min(max(org[0], 0), frame.shape[1] - tw - 2 * pad)
+    y = min(max(org[1], th + 2 * pad), frame.shape[0])
+    x1, y1, x2, y2 = x, y - th - 2 * pad, x + tw + 2 * pad, y + base // 2
+    roi = frame[max(y1, 0) : y2, max(x1, 0) : x2]
+    if roi.size:
+        roi[:] = cv2.addWeighted(roi, 0.35, np.full_like(roi, bg or COLOR_LABEL_BG), 0.65, 0)
+    cv2.putText(frame, text, (x + pad, y - pad + base // 2), FONT, scale, color, thickness, cv2.LINE_AA)
+
+
+def _corners(frame: np.ndarray, bbox, color, thickness: int) -> None:
+    """Caixa só com os cantos (visual mais limpo que um retângulo cheio)."""
+    x, y, w, h = bbox
+    k = max(8, int(min(w, h) * 0.22))
+    corners = (((x, y), (1, 1)), ((x + w, y), (-1, 1)), ((x, y + h), (1, -1)), ((x + w, y + h), (-1, -1)))
+    for (cx, cy), (dx, dy) in corners:
+        cv2.line(frame, (cx, cy), (cx + dx * k, cy), color, thickness, cv2.LINE_AA)
+        cv2.line(frame, (cx, cy), (cx, cy + dy * k), color, thickness, cv2.LINE_AA)
 
 
 @dataclass
@@ -209,40 +237,62 @@ class CameraWorker(threading.Thread):
                 log.info("Cerca %s: track %s %s", fence.id, track.id, direction.value)
 
     def _draw_fences(self, frame: np.ndarray) -> None:
+        if not self._fences:
+            return
         now = time.monotonic()
+        scale = frame.shape[1] / 960
+        config = self._store.config
+        # Faixa luminosa semitransparente sob cada cerca.
+        glow = frame.copy()
         for runtime in self._fences:
             color = runtime.flash_color if now < runtime.flash_until else COLOR_FENCE
-            cv2.line(frame, runtime.a, runtime.b, color, 3, cv2.LINE_AA)
-            # Seta indicando o sentido de ENTRADA (para o lado interno).
-            mx, my = (runtime.a[0] + runtime.b[0]) / 2, (runtime.a[1] + runtime.b[1]) / 2
-            dx, dy = runtime.b[0] - runtime.a[0], runtime.b[1] - runtime.a[1]
+            cv2.line(glow, runtime.a, runtime.b, color, max(10, round(16 * scale)), cv2.LINE_AA)
+        cv2.addWeighted(glow, 0.28, frame, 0.72, 0, dst=frame)
+
+        for runtime in self._fences:
+            flashing = now < runtime.flash_until
+            color = runtime.flash_color if flashing else COLOR_FENCE
+            a, b = runtime.a, runtime.b
+            cv2.line(frame, a, b, (20, 20, 20), max(4, round(6 * scale)), cv2.LINE_AA)
+            cv2.line(frame, a, b, color, max(2, round(3 * scale)), cv2.LINE_AA)
+            for p in (a, b):
+                cv2.circle(frame, p, max(4, round(6 * scale)), (20, 20, 20), -1, cv2.LINE_AA)
+                cv2.circle(frame, p, max(3, round(5 * scale)), color, -1, cv2.LINE_AA)
+
+            # Seta de ENTRADA: normal à direita em coordenadas de imagem = (-dy, dx).
+            mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+            dx, dy = b[0] - a[0], b[1] - a[1]
             length = math.hypot(dx, dy) or 1.0
-            # Normal à direita em coordenadas de imagem: (-dy, dx)
             nx, ny = -dy / length, dx / length
             if runtime.config.inside_side == "left":
                 nx, ny = -nx, -ny
-            tip = (int(mx + nx * 40), int(my + ny * 40))
-            cv2.arrowedLine(frame, (int(mx), int(my)), tip, COLOR_IN, 2, cv2.LINE_AA, tipLength=0.35)
-            cv2.putText(
-                frame,
-                runtime.config.name,
-                (runtime.a[0] + 6, runtime.a[1] - 8),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.5,
-                COLOR_FENCE,
-                1,
-                cv2.LINE_AA,
-            )
+            arrow = 52 * scale
+            start_pt = (int(mx + nx * 8 * scale), int(my + ny * 8 * scale))
+            tip = (int(mx + nx * arrow), int(my + ny * arrow))
+            cv2.arrowedLine(frame, start_pt, tip, (20, 20, 20), max(4, round(7 * scale)), cv2.LINE_AA, tipLength=0.4)
+            cv2.arrowedLine(frame, start_pt, tip, COLOR_IN, max(2, round(4 * scale)), cv2.LINE_AA, tipLength=0.4)
+            label_scale = 0.42 * scale
+            (tw, th), _ = cv2.getTextSize("ENTRADA", FONT, label_scale, max(1, round(label_scale * 1.6)))
+            pad = max(4, round(8 * label_scale))
+            # Distância até o centro da etiqueta, para ela ficar logo após a ponta, sem cobrir a seta.
+            reach = 10 * scale + abs(nx) * (tw / 2 + pad) + abs(ny) * (th / 2 + pad)
+            cx, cy = tip[0] + nx * reach, tip[1] + ny * reach
+            _label(frame, "ENTRADA", (int(cx - tw / 2 - pad), int(cy + th / 2 + pad)), label_scale, COLOR_IN)
+
+            room = config.room(runtime.config.room_id)
+            title = f"{runtime.config.name}  >  {room.name if room else runtime.config.room_id}"
+            top = a if a[1] <= b[1] else b
+            _label(frame, title, (top[0] - int(20 * scale), top[1] - int(12 * scale)), 0.5 * scale, color)
 
     def _draw_tracks(self, frame: np.ndarray, confirmed) -> None:
+        scale = frame.shape[1] / 960
         for track in confirmed:
             x, y, w, h = track.bbox
-            cv2.rectangle(frame, (x, y), (x + w, y + h), COLOR_TRACK, 1, cv2.LINE_AA)
+            _corners(frame, track.bbox, COLOR_TRACK, max(2, round(2 * scale)))
             ax, ay = track.anchor(self.camera.anchor)
-            cv2.circle(frame, (int(ax), int(ay)), 4, COLOR_FENCE, -1, cv2.LINE_AA)
-            cv2.putText(
-                frame, f"#{track.id}", (x, max(12, y - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, COLOR_TRACK, 1, cv2.LINE_AA
-            )
+            cv2.circle(frame, (int(ax), int(ay)), max(5, round(7 * scale)), (20, 20, 20), -1, cv2.LINE_AA)
+            cv2.circle(frame, (int(ax), int(ay)), max(3, round(5 * scale)), COLOR_ANCHOR, -1, cv2.LINE_AA)
+            _label(frame, f"#{track.id}", (x, y - int(4 * scale)), 0.42 * scale, (255, 255, 255), (90, 40, 60))
 
 
 class CameraManager:

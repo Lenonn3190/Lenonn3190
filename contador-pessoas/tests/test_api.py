@@ -37,6 +37,7 @@ def test_room_crud_and_protection(client):
     assert client.delete("/api/rooms/auditorio").status_code == 409
     assert client.delete("/api/rooms/sala-vip").status_code == 204
     assert client.delete("/api/rooms/sala-vip").status_code == 404
+    assert client.post("/api/rooms", json={"name": "Salão Nobre Ação"}).json()["id"] == "salao-nobre-acao"
 
 
 def test_fence_crud_and_validation(client):

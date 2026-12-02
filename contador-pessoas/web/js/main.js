@@ -1,7 +1,7 @@
 // Ponto de entrada do front-end.
 import { api, connectLive } from "./api.js";
 import { OccupancyChart } from "./chart.js";
-import { Dashboard } from "./dashboard.js";
+import { Dashboard, icon } from "./dashboard.js";
 import { FenceEditor } from "./editor.js";
 import { el, fmt, guarded } from "./ui.js";
 
@@ -38,6 +38,7 @@ connectLive({
       dashboard.render(msg.snapshot);
       dashboard.setEvents(msg.events);
       chart.setPoints(msg.history);
+      dashboard.updateRate();
     } else if (msg.type === "update") {
       dashboard.render(msg.snapshot);
       if (msg.snapshot.session.id !== sessionId) {
@@ -47,14 +48,25 @@ connectLive({
         dashboard.setEvents([]);
       }
       if (msg.event) {
-        dashboard.addEvent(msg.event);
         chart.push({ ts: msg.event.ts, present: msg.snapshot.totals.present, entries: msg.snapshot.totals.entries });
+        dashboard.addEvent(msg.event);
+        dashboard.updateRate();
       }
     }
   },
 });
 
 // ------------------------------------------------------------------- abas
+function moveTabIndicator() {
+  const active = document.querySelector(".tab.is-active");
+  const bar = document.querySelector(".tabs__indicator");
+  if (!active || !bar) return;
+  bar.style.width = `${active.offsetWidth}px`;
+  bar.style.transform = `translateX(${active.offsetLeft - 4}px)`;
+}
+window.addEventListener("resize", moveTabIndicator);
+document.fonts?.ready.then(moveTabIndicator);
+
 function showView(view) {
   currentView = view;
   document.querySelectorAll(".tab").forEach((tab) => {
@@ -62,6 +74,7 @@ function showView(view) {
     tab.classList.toggle("is-active", active);
     tab.setAttribute("aria-selected", active);
   });
+  moveTabIndicator();
   $("view-dashboard").hidden = view !== "dashboard";
   $("view-setup").hidden = view !== "setup";
   // Um stream MJPEG por vez: o navegador limita conexões simultâneas por host.
@@ -69,22 +82,43 @@ function showView(view) {
   if (view === "dashboard" && config) dashboard.renderCameras(config.cameras);
   else dashboard.clearCameras();
   if (view === "dashboard") chart.draw();
-  try { history.replaceState(null, "", `#${view}`); } catch { /* ignore */ }
+  const hash = document.body.classList.contains("tv") ? "tv" : view;
+  try { history.replaceState(null, "", `#${hash}`); } catch { /* ignore */ }
 }
 document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => showView(tab.dataset.view)));
 
-// ------------------------------------------------------------- relógio/TV
-const tick = () => { $("clock").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
+// ------------------------------------------------------------- relógio
+const tick = () => {
+  $("clock").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+};
 tick(); setInterval(tick, 10_000);
+setInterval(() => dashboard.updateRate(), 30_000); // a janela de 15 min "anda"
 
-$("btn-tv").addEventListener("click", async () => {
+// ---------------------------------------------------------------- tema
+$("btn-theme").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("contador.theme", next); } catch { /* armazenamento indisponível */ }
+  chart.draw();
+  editor.draw();
+});
+
+// ------------------------------------------------------- modo telão (TV)
+// Vídeo com a cerca + números grandes. Também abre direto por http://.../#tv
+// (útil em smart TVs, onde o navegador não deixa entrar em tela cheia por script).
+function setTvMode(on) {
+  document.body.classList.toggle("tv", on);
   showView("dashboard");
-  if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.().catch(() => {});
-  else await document.exitFullscreen?.();
+  requestAnimationFrame(() => chart.draw());
+}
+$("btn-tv").addEventListener("click", async () => {
+  const on = !document.body.classList.contains("tv");
+  setTvMode(on);
+  if (on && !document.fullscreenElement) await document.documentElement.requestFullscreen?.().catch(() => {});
+  if (!on && document.fullscreenElement) await document.exitFullscreen?.().catch(() => {});
 });
 document.addEventListener("fullscreenchange", () => {
-  document.body.classList.toggle("tv", !!document.fullscreenElement);
-  chart.draw();
+  if (!document.fullscreenElement && document.body.classList.contains("tv")) setTvMode(false); // saiu com Esc
 });
 
 // ------------------------------------------------------------------ evento
@@ -118,8 +152,8 @@ function renderRoomList() {
   list.replaceChildren(...config.rooms.map((room) => el("li", {},
     el("span", {}, room.name),
     el("small", {}, room.capacity ? `lotação ${fmt(room.capacity)}` : "sem lotação"),
-    el("button", { class: "icon-btn", title: "Editar", "aria-label": `Editar ${room.name}`, onclick: () => editRoom(room) }, "✎"),
-    el("button", { class: "icon-btn", title: "Excluir", "aria-label": `Excluir ${room.name}`, onclick: () => deleteRoom(room) }, "✕"),
+    el("button", { class: "icon-btn", title: "Editar", "aria-label": `Editar ${room.name}`, onclick: () => editRoom(room) }, icon("edit")),
+    el("button", { class: "icon-btn", title: "Excluir", "aria-label": `Excluir ${room.name}`, onclick: () => deleteRoom(room) }, icon("x")),
   )));
 }
 
@@ -151,5 +185,6 @@ $("form-room").addEventListener("submit", async (e) => {
 
 // ------------------------------------------------------------------ início
 await loadConfig();
-showView(location.hash === "#setup" ? "setup" : "dashboard");
+if (location.hash === "#tv") setTvMode(true);
+else showView(location.hash === "#setup" ? "setup" : "dashboard");
 setInterval(() => loadConfig().catch(() => {}), 15_000); // status das câmeras
