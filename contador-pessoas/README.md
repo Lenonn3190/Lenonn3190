@@ -53,6 +53,41 @@ Definindo o nome do evento na hora de subir:
 EVENT_NAME="Congresso 2027" python -m app
 ```
 
+### Windows
+
+1. Instale o **Python 3.11 ou mais novo** em https://www.python.org/downloads/ e marque
+   **"Add python.exe to PATH"** na primeira tela do instalador.
+2. Baixe o projeto (botão *Code → Download ZIP* no GitHub, ou `git clone`) e extraia, por exemplo, em
+   `C:\contador-pessoas`.
+3. Dê dois cliques em **`gerar-modelo.bat`**. Ele roda uma vez só, pode levar alguns minutos (baixa umas centenas de
+   MB) e cria `models\yolov8n.onnx`. Depois apaga as ferramentas temporárias.
+4. Dê dois cliques em **`iniciar.bat`**. Na primeira vez ele instala as dependências e cria `config\config.yaml`
+   (com a configuração de webcam de frente para a porta). Depois abre o painel no navegador.
+   Para parar, feche a janela preta.
+
+Outras dicas:
+
+- **`testar-webcam.bat`** mostra quais webcams o Windows encontrou e o número de cada uma. Use esse número em
+  `source:` no `config\config.yaml` (abra com o Bloco de Notas). Se só houver uma, normalmente é `"0"`.
+- Se a webcam não abrir: feche Teams/Zoom/Câmera do Windows (só um programa usa a câmera por vez) e confira
+  **Configurações → Privacidade e segurança → Câmera → "Permitir que aplicativos da área de trabalho acessem a câmera"**.
+- Na primeira execução o **Firewall do Windows** pergunta se o Python pode usar a rede. Permita em **redes
+  privadas** para abrir o painel em outro computador ou TV da mesma rede: `http://IP-DESTE-PC:8000` (o IP aparece
+  em `ipconfig`, linha "Endereço IPv4").
+- O nome do evento pode ser trocado no próprio painel. Para defini-lo ao iniciar, edite `event_name` no
+  `config\config.yaml`.
+- Para usar o terminal (PowerShell) em vez dos `.bat`:
+
+  ```powershell
+  cd C:\contador-pessoas
+  py -3 -m venv .venv
+  .venv\Scripts\Activate.ps1      # se bloquear: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+  pip install -r requirements.txt
+  copy config\config.frente-porta.yaml config\config.yaml
+  $env:EVENT_NAME = "Meu Evento"   # opcional
+  python -m app
+  ```
+
 ### Usando uma câmera de verdade
 
 Edite `config/config.yaml`:

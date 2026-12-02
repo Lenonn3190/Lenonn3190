@@ -8,3 +8,5 @@ data/
 config/config.yaml
 models/*.onnx
 .env
+.venv-modelo/
+models/*.pt

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import random
+import sys
 import time
 from dataclasses import dataclass
 from typing import Protocol
@@ -36,7 +37,14 @@ class OpenCVSource:
         self._open()
 
     def _open(self) -> None:
-        self._cap = cv2.VideoCapture(self._source)
+        if isinstance(self._source, int) and sys.platform == "win32":
+            # No Windows o backend padrão (MSMF) costuma demorar ou falhar com webcams USB;
+            # o DirectShow abre mais rápido e é mais compatível.
+            self._cap = cv2.VideoCapture(self._source, cv2.CAP_DSHOW)
+            if not self._cap.isOpened():
+                self._cap = cv2.VideoCapture(self._source)
+        else:
+            self._cap = cv2.VideoCapture(self._source)
         if not self._cap.isOpened():
             log.warning("Não foi possível abrir a fonte %r", self._source)
 
