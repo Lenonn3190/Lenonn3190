@@ -125,6 +125,61 @@ def parse_yolo_output(
     return [Detection(tuple(boxes[i]), float(scores[i])) for i in np.array(indices).flatten()]
 
 
+def decode_yolov8_heads(heads: list[np.ndarray], input_size: int, reg_max: int = 16) -> np.ndarray:
+    """Decodifica as saídas "cortadas" da YOLOv8 (antes da DFL) no formato ``(1, 4 + C, N)``.
+
+    ``heads`` = ``[box_s8, cls_s8, box_s16, cls_s16, box_s32, cls_s32]``, cada um
+    NCHW: box com ``4 * reg_max`` canais, cls com ``C`` canais (antes do sigmoid).
+    É o mesmo pós-processamento que a cabeça da YOLOv8 faz dentro da rede; aqui ele
+    roda em NumPy porque o compilador da NPU Rockchip não aceita esse trecho.
+    """
+    boxes, classes = [], []
+    for box, cls in zip(heads[0::2], heads[1::2], strict=True):
+        _, _, h, w = box.shape
+        stride = input_size / h
+        dist = box[0].reshape(4, reg_max, h * w)
+        dist = np.exp(dist - dist.max(axis=1, keepdims=True))
+        dist = (dist / dist.sum(axis=1, keepdims=True) * np.arange(reg_max)[None, :, None]).sum(axis=1)
+        gy, gx = np.meshgrid(np.arange(h) + 0.5, np.arange(w) + 0.5, indexing="ij")
+        gx, gy = gx.ravel(), gy.ravel()
+        x1, y1, x2, y2 = gx - dist[0], gy - dist[1], gx + dist[2], gy + dist[3]
+        boxes.append(np.stack([(x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1]) * stride)
+        classes.append(1.0 / (1.0 + np.exp(-cls[0].reshape(cls.shape[1], h * w))))
+    return np.concatenate([np.concatenate(boxes, axis=1), np.concatenate(classes, axis=1)])[None]
+
+
+class RknnDetector:
+    """YOLOv8 na NPU do Rockchip (RK3566/RK3568/RK3588 — Orange Pi 3B, 5...).
+
+    Usa o ``rknn-toolkit-lite2`` (pacote ``rknnlite``), instalado na placa.
+    O modelo ``.rknn`` é a YOLOv8 cortada antes da DFL (veja ``tools/converter_rknn.py``).
+    """
+
+    def __init__(self, model_path: str, input_size: int, confidence: float, nms_threshold: float) -> None:
+        try:
+            from rknnlite.api import RKNNLite
+        except ImportError as exc:
+            raise DetectorError(
+                "Detector 'rknn' requer o pacote rknn-toolkit-lite2 (só existe na placa Rockchip). "
+                "Rode orangepi/instalar.sh ou use detector: yolo."
+            ) from exc
+        if not Path(model_path).exists():
+            raise DetectorError(f"Modelo RKNN não encontrado em '{model_path}'.")
+        self._rknn = RKNNLite(verbose=False)
+        if self._rknn.load_rknn(model_path) != 0 or self._rknn.init_runtime() != 0:
+            raise DetectorError(f"Falha ao carregar '{model_path}' na NPU. O modelo foi gerado para este chip?")
+        self._size = input_size
+        self._confidence = confidence
+        self._nms = nms_threshold
+
+    def detect(self, frame: np.ndarray) -> list[Detection]:
+        image, ratio, pad = letterbox(frame, self._size)
+        rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)[None]  # NHWC uint8; /255 está no modelo
+        heads = self._rknn.inference(inputs=[rgb])
+        output = decode_yolov8_heads([np.asarray(h, dtype=np.float32) for h in heads], self._size)
+        return parse_yolo_output(output, self._confidence, self._nms, ratio, pad, frame.shape[:2], "v8")
+
+
 class YoloOnnxDetector:
     def __init__(
         self, model_path: str, input_size: int, confidence: float, nms_threshold: float, layout: str = "v8"
@@ -172,6 +227,9 @@ def build_detector(kind: str, config) -> Detector:
     if kind == "yolo":
         y = config.yolo
         return YoloOnnxDetector(y.model_path, y.input_size, y.confidence, y.nms_threshold, y.layout)
+    if kind == "rknn":
+        y = config.yolo
+        return RknnDetector(y.model_path, y.input_size, y.confidence, y.nms_threshold)
     if kind == "mog2":
         m = config.mog2
         return Mog2Detector(m.history, m.var_threshold, m.min_area_ratio, m.max_area_ratio)

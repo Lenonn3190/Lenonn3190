@@ -92,7 +92,7 @@ class CameraConfig(BaseModel):
     # "synthetic" = cena simulada para demonstração/testes.
     source: str = "synthetic"
     enabled: bool = True
-    detector: Literal["yolo", "mog2", "hog"] = "mog2"
+    detector: Literal["yolo", "rknn", "mog2", "hog"] = "mog2"
     # Ponto do objeto usado para cruzar a cerca: centro da caixa (câmera de teto)
     # ou base da caixa/pés (câmera em ângulo).
     anchor: Literal["center", "bottom"] = "center"

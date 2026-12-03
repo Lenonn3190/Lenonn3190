@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import Enum
 
 Point = tuple[float, float]
 
 
-class Direction(StrEnum):
+class Direction(str, Enum):  # str+Enum (não StrEnum) para rodar no Python 3.10
     IN = "in"
     OUT = "out"
 

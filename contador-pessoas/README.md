@@ -119,6 +119,7 @@ Depois abra **Cercas & Salas** no painel, cadastre as salas e desenhe as cercas 
 | Detector | Quando usar | Observações |
 |---|---|---|
 | `yolo` | Câmera em ângulo (vista frontal/diagonal), ambientes movimentados | Mais preciso. Precisa do modelo ONNX (abaixo). Use `anchor: bottom` (pés). |
+| `rknn` | A mesma YOLOv8, na **NPU** de placas Rockchip (Orange Pi 3B/5) | Veja a seção "Orange Pi 3B". |
 | `mog2` | Câmera **de teto** (vista de cima), fundo estável | Não precisa de modelo. Pessoas muito juntas podem virar um só blob. Use `anchor: center`. |
 | `hog` | Só como alternativa no OpenCV 4.x | Removido no OpenCV 5. |
 
@@ -174,6 +175,56 @@ Instalação recomendada:
   não deve cruzá-la.
 - Se a porta der para a rua ou para uma janela clara, ajuste a exposição da webcam. Contraluz deixa as pessoas
   escuras e piora a detecção.
+
+## Orange Pi 3B
+
+O sistema roda inteiro na placa (câmera, contagem e painel). Use o sistema oficial **Ubuntu 22.04** ou
+**Debian 12** da Orange Pi (com área de trabalho, se quiser o painel numa TV ligada ao HDMI), uma webcam USB e uma
+fonte de 5 V/3 A.
+
+```bash
+# copie a pasta contador-pessoas para a placa (pendrive, scp ou git clone) e então:
+cd contador-pessoas
+bash orangepi/instalar.sh            # instala, configura e liga o serviço (sobe sozinho no boot)
+bash orangepi/instalar.sh --kiosk    # idem + abre o painel em tela cheia (modo TV) ao ligar
+```
+
+O instalador:
+
+- cria o `.venv` e instala as dependências;
+- instala o runtime da NPU (`rknn-toolkit-lite2` e `librknnrt.so`) e testa se ela responde;
+- cria `config/config.yaml` a partir de `config/config.orangepi.yaml` (webcam de frente para a porta);
+- **sem NPU**, troca sozinho para o modo só-CPU (`detector: yolo` com `models/yolov8n-320.onnx`);
+- registra o serviço `contador-pessoas` no systemd e põe o usuário no grupo `video`.
+
+Depois, de qualquer computador ou celular na mesma rede: `http://IP-DA-PLACA:8000`.
+Logs: `journalctl -u contador-pessoas -f`. Reiniciar: `sudo systemctl restart contador-pessoas`.
+
+**Desempenho esperado** (YOLOv8n, estimativa; não medido numa placa real):
+
+| Modo | Detector | Quadros por segundo |
+|---|---|---|
+| NPU (padrão) | `rknn` + `models/yolov8n-rk3566.rknn` | ~8 a 12 |
+| Só CPU | `yolo` + `models/yolov8n-320.onnx`, `input_size: 320` | ~3 a 5 |
+| Só CPU | `yolo` + `models/yolov8n.onnx`, `input_size: 640` | ~1 a 2 (lento demais para porta) |
+
+Para contar uma porta bastam uns 6 quadros por segundo. Abaixo disso, quem passa correndo pode ser perdido.
+
+**Dicas:**
+
+- Use dissipador (de preferência com ventoinha): a placa reduz a velocidade quando esquenta.
+- Mantenha `frame_width: 640` e veja o painel em **outro** computador quando possível; o navegador na própria
+  placa também consome CPU.
+- Os modelos `.rknn` são específicos do chip. Para gerar de novo (ou para Orange Pi 5, `--alvo rk3588`), use um PC
+  Linux x86_64/WSL2 com `rknn-toolkit2`:
+
+  ```bash
+  pip install rknn-toolkit2==2.5.0 "setuptools<81" onnx opencv-python-headless numpy pydantic pyyaml
+  python tools/converter_rknn.py models/yolov8n.onnx --alvo rk3566 --imagem foto.jpg
+  ```
+
+  A cabeça da YOLOv8 é cortada antes da DFL (o compilador da Rockchip não a aceita) e o detector `rknn` faz essa
+  parte em NumPy. Com `--imagem`, o script compara o resultado do simulador da NPU com o ONNX original.
 
 ## Dicas de instalação da câmera
 
@@ -238,7 +289,7 @@ app/
   main.py              # monta o FastAPI e inicia câmeras/serviços
   vision/
     sources.py         # webcam / RTSP / arquivo / cena simulada (com reconexão)
-    detectors.py       # YOLO ONNX (cv2.dnn), MOG2, HOG
+    detectors.py       # YOLO ONNX (cv2.dnn), YOLO na NPU Rockchip (rknn), MOG2, HOG
     tracker.py         # rastreador por centróide com predição de velocidade
     geometry.py        # cruzamento de cerca com histerese (puro, testável)
     pipeline.py        # thread por câmera: detecta → rastreia → conta → anota vídeo
@@ -246,6 +297,8 @@ app/
   storage/repository.py# SQLite (sessões e eventos)
   api/                 # rotas REST, WebSocket e esquemas de entrada
 web/                   # painel: HTML, CSS e JavaScript (módulos ES, sem build)
+orangepi/instalar.sh   # instalador para Orange Pi 3B (serviço systemd + modo quiosque)
+tools/converter_rknn.py# converte YOLOv8 ONNX para a NPU Rockchip
 tests/                 # pytest: geometria, rastreador, regras, detector e API
 ```
 

@@ -1,7 +1,14 @@
 import numpy as np
 import pytest
 
-from app.vision.detectors import DetectorError, YoloOnnxDetector, letterbox, parse_yolo_output
+from app.vision.detectors import (
+    DetectorError,
+    RknnDetector,
+    YoloOnnxDetector,
+    decode_yolov8_heads,
+    letterbox,
+    parse_yolo_output,
+)
 
 
 def test_letterbox_keeps_aspect_ratio():
@@ -49,3 +56,34 @@ def test_parse_yolov5_layout():
 def test_missing_model_gives_clear_error(tmp_path):
     with pytest.raises(DetectorError, match="não encontrado"):
         YoloOnnxDetector(str(tmp_path / "nao-existe.onnx"), 640, 0.4, 0.45)
+
+
+def test_decode_yolov8_heads_rebuilds_box_and_score():
+    # Entrada 64 px: escalas 8x8 (stride 8), 4x4 (16) e 2x2 (32); 2 classes.
+    size, reg, classes = 64, 16, 2
+    heads = []
+    for cells in (8, 4, 2):
+        box = np.full((1, 4 * reg, cells, cells), -20.0, dtype=np.float32)
+        box[0, [k * reg for k in range(4)]] = 20.0  # distância 0 por padrão
+        cls = np.full((1, classes, cells, cells), -20.0, dtype=np.float32)
+        heads += [box, cls]
+    # Célula (linha 1, coluna 2) da escala stride 8: centro (20, 12) px.
+    # Distâncias esquerda/cima/direita/baixo = 1/1/1/2 células -> x 12..28, y 4..28.
+    box = heads[0]
+    for k, d in enumerate((1, 1, 1, 2)):
+        box[0, k * reg : (k + 1) * reg, 1, 2] = -20.0
+        box[0, k * reg + d, 1, 2] = 20.0
+    heads[1][0, 0, 1, 2] = 4.0  # pessoa, sigmoid(4) ~ 0.98
+
+    out = decode_yolov8_heads(heads, size)
+    assert out.shape == (1, 4 + classes, 64 + 16 + 4)
+    best = int(out[0, 4].argmax())
+    np.testing.assert_allclose(out[0, :4, best], [20, 16, 16, 24], atol=1e-3)
+    assert out[0, 4, best] == pytest.approx(0.982, abs=1e-3)
+    dets = parse_yolo_output(out, 0.5, 0.45, 1.0, (0, 0), (64, 64), "v8")
+    assert [d.bbox for d in dets] == [(12, 4, 16, 24)]
+
+
+def test_rknn_without_runtime_gives_clear_error(tmp_path):
+    with pytest.raises(DetectorError, match="rknn-toolkit-lite2"):
+        RknnDetector(str(tmp_path / "m.rknn"), 640, 0.4, 0.45)

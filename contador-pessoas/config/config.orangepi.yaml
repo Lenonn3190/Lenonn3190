@@ -1,0 +1,58 @@
+# Configuração para ORANGE PI 3B (RK3566) com webcam USB de frente para a porta.
+# O script orangepi/instalar.sh copia este arquivo para config/config.yaml.
+#
+# detector: rknn  -> YOLOv8 na NPU (rápido; precisa do rknn-toolkit-lite2, que o
+#                    instalador tenta instalar). Se a NPU não estiver disponível,
+#                    troque para o modo só-CPU abaixo.
+# Modo só-CPU:  detector: yolo  +  model_path: models/yolov8n-320.onnx  +  input_size: 320
+#
+# Quem ENTRA vem na direção da câmera (os pés descem na imagem); por isso
+# anchor "bottom" e cerca HORIZONTAL no chão, logo depois da porta.
+
+event_name: "Meu Evento"
+
+rooms:
+  - id: sala-principal
+    name: Sala Principal
+    capacity: 100
+
+cameras:
+  - id: cam-porta
+    name: Porta (webcam frontal)
+    source: "0"            # /dev/video0; troque por "1" se houver outra câmera
+    detector: rknn
+    anchor: bottom
+    frame_width: 640       # menos pixels = menos CPU para desenhar e gerar o JPEG
+    max_fps: 12
+
+fences:
+  - id: cerca-porta
+    name: Porta
+    camera_id: cam-porta
+    room_id: sala-principal
+    p1: [0.2, 0.7]
+    p2: [0.8, 0.7]
+    inside_side: right
+
+yolo:
+  model_path: models/yolov8n-rk3566.rknn
+  layout: v8
+  input_size: 640
+  confidence: 0.45
+  nms_threshold: 0.45
+
+tracker:
+  # Com menos quadros por segundo a pessoa "anda" mais entre quadros.
+  max_distance_ratio: 0.2
+  max_disappeared: 8
+  min_hits: 2
+
+counting:
+  hysteresis_ratio: 0.02
+  clamp_occupancy_at_zero: true
+
+server:
+  host: 0.0.0.0
+  port: 8000
+  database_path: data/contador.db
+  jpeg_quality: 70

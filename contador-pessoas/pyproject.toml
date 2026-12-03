@@ -2,7 +2,7 @@
 name = "contador-pessoas"
 version = "1.0.0"
 description = "Contagem de pessoas por cercas virtuais com OpenCV e painel em tempo real"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -10,8 +10,8 @@ addopts = "-q"
 
 [tool.ruff]
 line-length = 120
-target-version = "py311"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM"]
-ignore = ["B008"]  # Depends() em argumentos padrão é o idioma do FastAPI
+ignore = ["B008", "UP041"]  # UP041: no 3.10 asyncio.TimeoutError != TimeoutError  # Depends() em argumentos padrão é o idioma do FastAPI

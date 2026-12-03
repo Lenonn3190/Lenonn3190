@@ -43,7 +43,7 @@ class BroadcastHub:
             while True:
                 try:
                     message = await asyncio.wait_for(queue.get(), timeout=20)
-                except TimeoutError:
+                except asyncio.TimeoutError:  # no 3.10 é diferente do TimeoutError embutido
                     message = {"type": "ping"}
                 await websocket.send_json(message)
         finally:

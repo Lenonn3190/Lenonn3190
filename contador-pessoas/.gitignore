@@ -10,3 +10,4 @@ models/*.onnx
 .env
 .venv-modelo/
 models/*.pt
+models/*.rknn
