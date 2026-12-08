@@ -147,7 +147,7 @@ export class Dashboard {
     const feed = $("feed");
     feed.querySelector(".feed__empty")?.remove();
     const isIn = event.direction === "in";
-    const origin = { camera: "câmera", transfer: "entre salas", manual: "ajuste manual" }[event.source] ?? event.source;
+    const origin = { camera: "câmera", transfer: "entre salas", manual: "ajuste manual", simulado: "simulação" }[event.source] ?? event.source;
     feed.prepend(el("li", {},
       el("span", { class: `feed__icon ${isIn ? "in" : "out"}` }, icon(isIn ? "in" : "out")),
       el("div", {},

@@ -55,3 +55,7 @@ class ResetIn(BaseModel):
 class CameraSourceIn(BaseModel):
     # "0", "1"... = webcam; "synthetic" = cena simulada.
     source: str = Field(pattern=r"^(\d{1,2}|synthetic)$")
+
+
+class SimulateIn(BaseModel):
+    hours: float = Field(default=4, ge=0.5, le=12)

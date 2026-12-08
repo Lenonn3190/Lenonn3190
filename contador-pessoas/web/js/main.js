@@ -3,7 +3,7 @@ import { api, connectLive } from "./api.js";
 import { OccupancyChart } from "./chart.js";
 import { Dashboard, icon } from "./dashboard.js";
 import { FenceEditor } from "./editor.js";
-import { el, fmt, guarded } from "./ui.js";
+import { el, fmt, guarded, toast } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -44,9 +44,15 @@ connectLive({
       dashboard.render(msg.snapshot);
       if (msg.snapshot.session.id !== sessionId) {
         // Contagem zerada (nova sessão): reinicia gráfico e feed.
+        // Contagem nova (zerada ou simulação): busca o histórico dela no servidor.
         sessionId = msg.snapshot.session.id;
         chart.setPoints([{ ts: msg.snapshot.session.started_at, present: 0, entries: 0 }]);
         dashboard.setEvents([]);
+        Promise.all([api.history(), api.events()]).then(([history, events]) => {
+          chart.setPoints(history);
+          dashboard.setEvents(events);
+          dashboard.updateRate();
+        }).catch(() => {});
       }
       if (msg.event) {
         chart.push({ ts: msg.event.ts, present: msg.snapshot.totals.present, entries: msg.snapshot.totals.entries });
@@ -197,6 +203,23 @@ $("form-source").addEventListener("submit", async (e) => {
   await guarded(() => api.setCameraSource(cam.id, source), "Câmera trocada; a imagem volta em alguns segundos");
   $("source-select").blur();
   await loadConfig();
+});
+
+// --------------------------------------------------------------- simulação
+// Gera horas de entradas/saídas fictícias para ver os gráficos funcionando.
+$("btn-simulate").addEventListener("click", async () => {
+  const typed = prompt(
+    "Simular quantas horas de evento? (de 0.5 a 12)\n\n" +
+    "A contagem atual é zerada (fica salva no histórico). Para voltar à contagem real, use Zerar.",
+    "4",
+  );
+  if (typed === null) return;
+  const hours = Number.parseFloat(typed.replace(",", "."));
+  if (!(hours >= 0.5 && hours <= 12)) { alert("Digite um número de 0.5 a 12."); return; }
+  const result = await guarded(() => api.simulate(hours));
+  toast(`Simulação criada: ${fmt(result.events)} movimentos em ${fmt(hours)} h`, "ok");
+  await loadConfig();
+  showView("dashboard");
 });
 
 // ------------------------------------------------------------------- salas

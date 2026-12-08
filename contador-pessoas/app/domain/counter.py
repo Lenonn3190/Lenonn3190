@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 SOURCE_CAMERA = "camera"
 SOURCE_TRANSFER = "transfer"
 SOURCE_MANUAL = "manual"
+SOURCE_SIMULATED = "simulado"
 
 Listener = Callable[[dict], None]
 
@@ -79,6 +80,27 @@ class OccupancyService:
             self._session = self._repo.start_session(name, self._clock())
             self._reset_state()
         self._notify(None)
+
+    def simulate(self, hours: float, event_name: str | None = None, seed: int | None = None) -> int:
+        """Abre uma sessão de demonstração com ``hours`` horas de dados até agora.
+
+        A contagem anterior continua salva no banco (como no "Zerar").
+        Retorna quantos eventos foram gerados.
+        """
+        from app.domain.simulation import generate_events
+
+        name = event_name or self._config.config.event_name
+        now = self._clock()
+        start = now - hours * 3600
+        rooms = [(r.id, r.capacity) for r in self._config.config.rooms]
+        with self._lock:
+            self._session = self._repo.start_session(name, start)
+            self._reset_state()
+            events = generate_events(rooms, start, now, seed)
+            for ts, room_id, direction in events:
+                self._record(ts, room_id, direction, SOURCE_SIMULATED)
+        self._notify(None)
+        return len(events)
 
     def rename_event(self, event_name: str) -> None:
         with self._lock:

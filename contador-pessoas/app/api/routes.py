@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocke
 from fastapi.responses import Response, StreamingResponse
 from pydantic import ValidationError
 
-from app.api.schemas import AdjustIn, CameraSourceIn, FenceIn, ResetIn, RoomIn, SettingsIn
+from app.api.schemas import AdjustIn, CameraSourceIn, FenceIn, ResetIn, RoomIn, SettingsIn, SimulateIn
 from app.check_cameras import list_webcams
 from app.config import new_id, slugify
 
@@ -275,6 +275,15 @@ def reset(body: ResetIn, ctx=Depends(get_ctx)):
         _update_config(ctx, lambda data: data.update(event_name=name))
     ctx.service.reset(ctx.config_store.config.event_name)
     return ctx.service.snapshot()
+
+
+@router.post("/api/simulate", dependencies=[Depends(require_admin)])
+def simulate(body: SimulateIn, ctx=Depends(get_ctx)):
+    """Dados de demonstração: nova contagem com ``hours`` horas de movimento fictício."""
+    if not ctx.config_store.config.rooms:
+        raise HTTPException(status_code=409, detail="Crie ao menos uma sala antes de simular")
+    events = ctx.service.simulate(body.hours)
+    return {"events": events, **ctx.service.snapshot()}
 
 
 # ------------------------------------------------------------------ websocket
