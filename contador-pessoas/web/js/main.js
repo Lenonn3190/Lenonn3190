@@ -18,6 +18,7 @@ let sessionId = null;
 async function loadConfig() {
   config = await api.config();
   editor.setConfig(config);
+  renderSourceSelect();
   renderRoomList();
   if (document.activeElement !== $("form-event").elements.event_name) {
     $("form-event").elements.event_name.value = config.event_name;
@@ -139,6 +140,62 @@ $("dlg-reset").addEventListener("close", async () => {
   const dlg = $("dlg-reset");
   if (dlg.returnValue !== "confirm") return;
   await guarded(() => api.reset(dlg.querySelector("input").value.trim()), "Contagem zerada");
+  await loadConfig();
+});
+
+// ------------------------------------------------------------------ webcam
+// Escolhe de qual webcam (0, 1, 2...) vem a imagem da câmera aberta no editor.
+let webcams = null; // resultado da última busca
+editor.onCameraChange = () => renderSourceSelect();
+
+function sourceLabel(source, cam) {
+  if (source === "synthetic") return "Cena simulada (demonstração)";
+  if (source === "custom") return "Outra fonte (definida no config.yaml)";
+  const found = webcams?.find((w) => w.source === source);
+  const size = found?.size ? ` (${found.size[0]}x${found.size[1]})` : "";
+  const using = cam?.source === source ? " em uso" : "";
+  return `Webcam ${source}${size}${using}`;
+}
+
+function renderSourceSelect() {
+  const select = $("source-select");
+  const cam = config.cameras.find((c) => c.id === editor.cameraId);
+  $("source-cam-name").textContent = cam ? `(${cam.name})` : "";
+  $("form-source").querySelectorAll("select, button").forEach((n) => { n.disabled = !cam; });
+  if (!cam) { select.replaceChildren(); return; }
+  if (document.activeElement === select) return; // não atrapalha quem está escolhendo
+  const sources = new Set(webcams ? webcams.map((w) => w.source) : ["0", "1", "2"]);
+  sources.add(cam.source);
+  sources.add("synthetic");
+  const ordered = [...sources].sort((a, b) => (Number.isNaN(+a) ? 99 : +a) - (Number.isNaN(+b) ? 99 : +b));
+  select.replaceChildren(...ordered.map((s) => el("option", { value: s, disabled: s === "custom" }, sourceLabel(s, cam))));
+  select.value = cam.source;
+}
+
+$("btn-scan").addEventListener("click", async () => {
+  const btn = $("btn-scan");
+  btn.disabled = true;
+  $("source-hint").textContent = "Procurando webcams… (leva alguns segundos)";
+  try {
+    webcams = (await guarded(() => api.webcams())).webcams;
+    $("source-hint").textContent = webcams.length
+      ? `Encontrada(s): ${webcams.map((w) => `webcam ${w.source}`).join(", ")}.`
+      : "Nenhuma webcam respondeu. Feche outros programas que usem a câmera (Teams, Zoom, app Câmera).";
+    renderSourceSelect();
+  } catch {
+    $("source-hint").textContent = "Não foi possível procurar as webcams.";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("form-source").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const cam = config.cameras.find((c) => c.id === editor.cameraId);
+  const source = $("source-select").value;
+  if (!cam || !source || source === cam.source) return;
+  await guarded(() => api.setCameraSource(cam.id, source), "Câmera trocada; a imagem volta em alguns segundos");
+  $("source-select").blur();
   await loadConfig();
 });
 

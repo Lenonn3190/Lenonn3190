@@ -25,6 +25,23 @@ def probe(index: int) -> tuple[int, int] | None:
         cap.release()
 
 
+def list_webcams(max_index: int = 6, skip: set[int] | frozenset[int] = frozenset()) -> list[dict]:
+    """Webcams que respondem, como ``[{"source": "1", "size": [640, 480]}]``.
+
+    ``skip``: índices já abertos pelo programa (no Windows a mesma webcam não abre
+    duas vezes); entram na lista como ``in_use`` sem serem testados.
+    """
+    found = []
+    for index in range(max_index):
+        if index in skip:
+            found.append({"source": str(index), "size": None, "in_use": True})
+            continue
+        size = probe(index)
+        if size:
+            found.append({"source": str(index), "size": list(size), "in_use": False})
+    return found
+
+
 def main(max_index: int = 5) -> None:
     print("Procurando webcams...")
     found = False

@@ -90,6 +90,10 @@ class CameraWorker(threading.Thread):
     def stop(self) -> None:
         self._stop_event.set()
 
+    @property
+    def stopped(self) -> bool:
+        return self._stop_event.is_set()
+
     def info(self) -> dict:
         return {
             "id": self.camera.id,
@@ -316,3 +320,15 @@ class CameraManager:
 
     def get(self, camera_id: str) -> CameraWorker | None:
         return self.workers.get(camera_id)
+
+    def restart(self, camera_id: str) -> None:
+        """Reabre a câmera com a configuração atual (ex.: depois de trocar a fonte)."""
+        old = self.workers.pop(camera_id, None)
+        if old is not None:
+            old.stop()
+            old.join(timeout=5)
+        camera = next((c for c in self._store.config.cameras if c.id == camera_id), None)
+        if camera is not None and camera.enabled:
+            worker = CameraWorker(camera, self._store, self._service)
+            self.workers[camera_id] = worker
+            worker.start()

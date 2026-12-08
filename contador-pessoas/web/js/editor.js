@@ -52,7 +52,10 @@ export class FenceEditor {
     this.#fillRoomSelects();
     this.#renderForm();
     this.#updateAspect();
-    if (this.active && (previous !== this.cameraId || !this.img.getAttribute("src"))) this.#loadStream();
+    const source = enabled.find((c) => c.id === this.cameraId)?.source;
+    const sourceChanged = this.loadedSource !== undefined && source !== this.loadedSource;
+    this.loadedSource = source;
+    if (this.active && (previous !== this.cameraId || sourceChanged || !this.img.getAttribute("src"))) this.#loadStream();
     this.draw();
   }
 
@@ -76,6 +79,8 @@ export class FenceEditor {
 
   #selectCamera(id) {
     this.cameraId = id;
+    this.loadedSource = this.config?.cameras.find((c) => c.id === id)?.source;
+    this.onCameraChange?.(id);
     this.selected = null;
     this.#cancelDraw();
     this.#renderForm();

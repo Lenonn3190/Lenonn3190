@@ -88,3 +88,16 @@ def test_dashboard_is_served(client):
     response = client.get("/")
     assert response.status_code == 200
     assert "Contador de Pessoas" in response.text
+
+
+def test_change_camera_source(client, tmp_path, monkeypatch):
+    import app.api.routes as routes
+
+    monkeypatch.setattr(routes, "list_webcams", lambda skip=frozenset(): [{"source": "1", "size": [640, 480], "in_use": False}])
+    assert client.get("/api/webcams").json()["webcams"][0]["source"] == "1"
+    assert client.get("/api/config").json()["cameras"][0]["source"] == "synthetic"
+    assert client.put("/api/cameras/cam-1/source", json={"source": "1"}).json()["source"] == "1"
+    assert client.get("/api/config").json()["cameras"][0]["source"] == "1"
+    assert 'source: "1"' in (tmp_path / "config.yaml").read_text() or "source: '1'" in (tmp_path / "config.yaml").read_text()
+    assert client.put("/api/cameras/cam-1/source", json={"source": "rtsp://x"}).status_code == 422
+    assert client.put("/api/cameras/nao-existe/source", json={"source": "0"}).status_code == 404

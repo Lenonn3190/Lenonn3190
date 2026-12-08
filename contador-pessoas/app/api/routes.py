@@ -14,7 +14,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocke
 from fastapi.responses import Response, StreamingResponse
 from pydantic import ValidationError
 
-from app.api.schemas import AdjustIn, FenceIn, ResetIn, RoomIn, SettingsIn
+from app.api.schemas import AdjustIn, CameraSourceIn, FenceIn, ResetIn, RoomIn, SettingsIn
+from app.check_cameras import list_webcams
 from app.config import new_id, slugify
 
 router = APIRouter()
@@ -57,6 +58,8 @@ def get_config(ctx=Depends(get_ctx)):
         "cameras": [
             {
                 **c.model_dump(include={"id", "name", "detector", "anchor", "enabled"}),
+                # Só mostra a fonte se for webcam/simulação (URLs RTSP podem ter senha).
+                "source": c.source if _is_selectable(c.source) else "custom",
                 **({"status": w.status, "frame_size": w.info()["frame_size"]} if (w := ctx.cameras.get(c.id)) else {}),
             }
             for c in config.cameras
@@ -64,6 +67,19 @@ def get_config(ctx=Depends(get_ctx)):
         "fences": [f.model_dump() for f in config.fences],
         "auth_required": bool(os.getenv("ADMIN_TOKEN")),
     }
+
+
+def _is_selectable(source: str) -> bool:
+    return source.isdigit() or source == "synthetic"
+
+
+@router.get("/api/webcams")
+def get_webcams(ctx=Depends(get_ctx)):
+    """Procura webcams pelos números 0..5 (leva alguns segundos)."""
+    in_use = {
+        int(w.camera.source) for w in ctx.cameras.workers.values() if w.camera.source.isdigit() and not w.stopped
+    }
+    return {"webcams": list_webcams(skip=in_use)}
 
 
 @router.get("/api/stats")
@@ -137,7 +153,7 @@ async def stream(camera_id: str, request: Request, fences: bool = True, ctx=Depe
         if variant == "plain":
             worker.add_plain_viewer(1)
         try:
-            while not await request.is_disconnected():
+            while not await request.is_disconnected() and not worker.stopped:
                 seq, jpeg = await asyncio.to_thread(worker.wait_frame, seq, 2.0, variant)
                 if jpeg is None:
                     await asyncio.sleep(0.5)
@@ -162,6 +178,20 @@ def update_settings(body: SettingsIn, ctx=Depends(get_ctx)):
     _update_config(ctx, lambda data: data.update(event_name=body.event_name))
     ctx.service.rename_event(body.event_name)
     return {"event_name": body.event_name}
+
+
+@router.put("/api/cameras/{camera_id}/source", dependencies=[Depends(require_admin)])
+def update_camera_source(camera_id: str, body: CameraSourceIn, ctx=Depends(get_ctx)):
+    def mutate(data):
+        for camera in data["cameras"]:
+            if camera["id"] == camera_id:
+                camera["source"] = body.source
+                return
+        raise HTTPException(status_code=404, detail="Câmera não encontrada")
+
+    _update_config(ctx, mutate)
+    ctx.cameras.restart(camera_id)
+    return {"id": camera_id, "source": body.source}
 
 
 @router.post("/api/rooms", status_code=201, dependencies=[Depends(require_admin)])

@@ -50,3 +50,8 @@ class AdjustIn(BaseModel):
 
 class ResetIn(BaseModel):
     event_name: str | None = Field(default=None, max_length=120)
+
+
+class CameraSourceIn(BaseModel):
+    # "0", "1"... = webcam; "synthetic" = cena simulada.
+    source: str = Field(pattern=r"^(\d{1,2}|synthetic)$")

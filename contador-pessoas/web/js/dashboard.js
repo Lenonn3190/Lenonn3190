@@ -178,7 +178,7 @@ export class Dashboard {
   renderCameras(cameras) {
     const container = $("cameras");
     const enabled = cameras.filter((c) => c.enabled);
-    const key = enabled.map((c) => c.id).join("|");
+    const key = enabled.map((c) => `${c.id}:${c.source}`).join("|"); // troca de webcam reabre o stream
     if (key === this.cameraKey && container.children.length) return; // não reabre os streams
     this.cameraKey = key;
     if (!enabled.length) {
@@ -187,7 +187,7 @@ export class Dashboard {
     }
     // O stream padrão já vem com as cercas e as pessoas desenhadas pelo servidor.
     container.replaceChildren(...enabled.map((cam) => {
-      const img = el("img", { alt: `Câmera ${cam.name}`, src: `/api/cameras/${encodeURIComponent(cam.id)}/stream` });
+      const img = el("img", { alt: `Câmera ${cam.name}`, src: `/api/cameras/${encodeURIComponent(cam.id)}/stream?ts=${Date.now()}` });
       const box = el("div", { class: "camera" }, img, el("span", { class: "camera__label" }, cam.name));
       img.addEventListener("error", () => {
         box.append(el("div", { class: "camera__err" }, "Sem imagem desta câmera. Verifique a fonte em config.yaml."));

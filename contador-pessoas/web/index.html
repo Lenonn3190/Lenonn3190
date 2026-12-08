@@ -187,6 +187,20 @@
             </form>
           </article>
 
+          <article class="card" id="source-panel">
+            <header class="card__head"><h2>Webcam</h2></header>
+            <form id="form-source" class="form">
+              <label>Fonte da imagem <small id="source-cam-name"></small>
+                <select name="source" id="source-select"></select>
+              </label>
+              <div class="row">
+                <button class="btn" type="button" id="btn-scan"><svg class="ic"><use href="#i-reset"/></svg>Procurar</button>
+                <button class="btn btn--primary" type="submit">Usar esta</button>
+              </div>
+              <p class="muted" id="source-hint">Notebook com webcam USB: a embutida costuma ser a 0 e a USB a 1.</p>
+            </form>
+          </article>
+
           <article class="card" id="fence-panel">
             <header class="card__head"><h2>Cerca selecionada</h2></header>
             <p class="muted" id="fence-empty">Clique em uma cerca na imagem ou desenhe uma nova.</p>
