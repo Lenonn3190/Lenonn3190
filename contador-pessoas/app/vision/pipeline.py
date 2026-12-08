@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import logging
 import math
+import textwrap
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 
 import cv2
@@ -121,16 +123,19 @@ class CameraWorker(threading.Thread):
     # ------------------------------------------------------------------ loop
     def run(self) -> None:
         config = self._store.config
+        detector_error: str | None = None
         try:
             detector = build_detector(self.camera.detector, config)
         except (DetectorError, cv2.error) as exc:
-            self._fail(str(exc))
-            return
+            # Sem detector não há contagem, mas a imagem continua aparecendo (com um
+            # aviso), para dar para escolher a webcam e desenhar as cercas.
+            detector, detector_error = None, str(exc)
+            self._fail(detector_error)
         source: FrameSource = open_source(self.camera.source, self.camera.loop_file, self.camera.max_fps)
         tracker: CentroidTracker | None = None
         min_interval = 1.0 / self.camera.max_fps
         quality = [int(cv2.IMWRITE_JPEG_QUALITY), config.server.jpeg_quality]
-        self.status = "running"
+        self.status = "running" if detector else "error"
         last_tick = time.perf_counter()
 
         try:
@@ -140,7 +145,8 @@ class CameraWorker(threading.Thread):
                 if frame is None:
                     self.status = "reconnecting"
                     continue
-                self.status, self.error = "running", None
+                if detector is not None:
+                    self.status, self.error = "running", None
                 frame = self._resize(frame)
                 h, w = frame.shape[:2]
                 diagonal = math.hypot(w, h)
@@ -151,13 +157,15 @@ class CameraWorker(threading.Thread):
                     self._fence_version = -1
                 self._sync_fences(w, h, diagonal)
 
-                detections = detector.detect(frame)
+                detections = detector.detect(frame) if detector is not None else []
                 tracker.update(detections)
                 confirmed = tracker.confirmed()
                 self._count(confirmed, {t.id for t in tracker.tracks})
 
                 jpegs: dict[str, bytes] = {}
                 self._draw_tracks(frame, confirmed)
+                if detector_error:  # aparece também no editor de cercas
+                    self._draw_warning(frame, detector_error)
                 if self._plain_viewers:
                     ok, buffer = cv2.imencode(".jpg", frame, quality)
                     if ok:
@@ -287,6 +295,19 @@ class CameraWorker(threading.Thread):
             title = f"{runtime.config.name}  >  {room.name if room else runtime.config.room_id}"
             top = a if a[1] <= b[1] else b
             _label(frame, title, (top[0] - int(20 * scale), top[1] - int(12 * scale)), 0.5 * scale, color)
+
+    def _draw_warning(self, frame: np.ndarray, message: str) -> None:
+        """Faixa vermelha no topo: a câmera funciona, mas não está contando."""
+        h, w = frame.shape[:2]
+        scale = max(w / 960, 0.5)
+        # O OpenCV não desenha acentos: "não" -> "nao".
+        message = unicodedata.normalize("NFKD", message).encode("ascii", "ignore").decode("ascii")
+        lines = textwrap.wrap("SEM CONTAGEM: " + message, 72)[:4]
+        line_h = int(26 * scale)
+        cv2.rectangle(frame, (0, 0), (w, line_h * len(lines) + int(10 * scale)), (40, 40, 200), -1)
+        for i, text in enumerate(lines):
+            cv2.putText(frame, text, (int(10 * scale), line_h * (i + 1)), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.55 * scale, (255, 255, 255), max(1, int(scale)), cv2.LINE_AA)
 
     def _draw_tracks(self, frame: np.ndarray, confirmed) -> None:
         scale = frame.shape[1] / 960

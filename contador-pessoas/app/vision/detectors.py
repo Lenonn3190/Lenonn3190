@@ -187,8 +187,8 @@ class YoloOnnxDetector:
         path = Path(model_path)
         if not path.exists():
             raise DetectorError(
-                f"Modelo YOLO não encontrado em '{model_path}'. Veja o README (seção 'Modelo YOLO') "
-                "ou use detector: mog2."
+                f"Modelo YOLO não encontrado em '{model_path}'. No Windows, rode gerar-modelo.bat; "
+                "veja também o README (seção 'Modelo YOLO')."
             )
         self._net = cv2.dnn.readNet(str(path))
         self._size = input_size
