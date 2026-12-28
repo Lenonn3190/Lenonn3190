@@ -134,7 +134,7 @@ button, input, select { font: inherit; color: inherit; }
 .topbar {
   position: sticky; top: 0; z-index: 20;
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 20px;
-  padding: 14px clamp(16px, 3vw, 36px);
+  padding: 8px clamp(16px, 3vw, 36px);
   background: color-mix(in srgb, var(--bg) 70%, transparent);
   backdrop-filter: saturate(160%) blur(18px);
   -webkit-backdrop-filter: saturate(160%) blur(18px);
@@ -143,11 +143,11 @@ button, input, select { font: inherit; color: inherit; }
 .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .brand__logo {
   display: grid; place-items: center; flex: none;
-  height: 44px; padding: 0 10px; border-radius: 14px;
+  height: 58px; padding: 0 12px; border-radius: 16px;
   background: #fff;
   box-shadow: 0 10px 30px -10px var(--accent);
 }
-.brand__logo img { display: block; width: auto; height: 35px; }
+.brand__logo img { display: block; width: auto; height: 48px; }
 .brand__text { min-width: 0; }
 .brand__event {
   font-family: var(--display); font-size: clamp(18px, 2vw, 24px); font-weight: 700; letter-spacing: -0.02em;
@@ -434,7 +434,7 @@ select option { background: var(--card-solid); color: var(--text); }
    MODO TELÃO (tela cheia): vídeo com a cerca + números grandes, sem rolagem
    ===================================================================== */
 body.tv { overflow: hidden; }
-body.tv .topbar { grid-template-columns: 1fr auto; padding: 12px 28px; }
+body.tv .topbar { grid-template-columns: 1fr auto; padding: 8px 28px; }
 body.tv .tabs, body.tv #btn-theme, body.tv .since { display: none; }
 body.tv .brand__event { font-size: clamp(24px, 2.4vw, 40px); }
 body.tv .clock { font-size: clamp(18px, 1.6vw, 26px); color: var(--text); }
