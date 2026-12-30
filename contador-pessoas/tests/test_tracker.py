@@ -77,3 +77,46 @@ def test_frontal_camera_person_walking_toward_camera_counts_entry():
     assert run(entering) == [Direction.IN]
     # Saindo: o caminho inverso (de costas para a câmera, diminuindo).
     assert run(list(reversed(entering))) == [Direction.OUT]
+
+
+def test_weak_detection_keeps_a_person_but_never_creates_one():
+    tracker = CentroidTracker(max_distance=50, max_disappeared=2, min_hits=1, high_score=0.45)
+    tracker.update([Detection((0, 0, 20, 60), 0.3)], now=0.0)
+    assert tracker.tracks == []
+    tracker.update([Detection((0, 0, 20, 60), 0.8)], now=0.1)
+    tracker.update([Detection((5, 0, 20, 60), 0.25)], now=0.2)
+    assert [(t.id, t.disappeared) for t in tracker.tracks] == [(1, 0)]
+
+
+def test_person_hidden_for_a_moment_keeps_the_same_id():
+    tracker = CentroidTracker(max_distance=50, max_disappeared=2, min_hits=1, max_lost_seconds=1.5)
+    for i in range(4):
+        tracker.update([det(10 * i, 100)], now=i * 0.1)
+    for i in range(4, 12):
+        tracker.update([], now=i * 0.1)
+    tracker.update([det(120, 100)], now=1.2)
+    assert [t.id for t in tracker.tracks] == [1]
+
+
+def test_detection_of_very_different_size_is_another_person():
+    tracker = CentroidTracker(max_distance=200, max_disappeared=5, min_hits=1)
+    tracker.update([Detection((100, 100, 30, 100))])
+    tracker.update([Detection((100, 100, 100, 330))])
+    assert sorted(t.id for t in tracker.tracks) == [1, 2]
+
+
+def test_feet_stay_in_place_when_the_legs_are_not_detected():
+    tracker = CentroidTracker(max_distance=100, max_disappeared=5, min_hits=1)
+    tracker.update([Detection((100, 200, 32, 111))], now=0.0)
+    tracker.update([Detection((100, 200, 32, 83))], now=0.13)
+    (track,) = tracker.tracks
+    assert track.take_path("bottom")[-1][1] > 300  # e não 283, a altura da cintura
+
+
+def test_path_includes_points_from_before_confirmation():
+    tracker = CentroidTracker(max_distance=50, max_disappeared=3, min_hits=3)
+    for x in (10, 20, 30):
+        tracker.update([det(x, 10)])
+    (track,) = tracker.confirmed()
+    assert [p[0] for p in track.take_path("center")] == [10, 20, 30]
+    assert track.take_path("center") == []

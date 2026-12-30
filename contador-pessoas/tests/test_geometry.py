@@ -65,3 +65,20 @@ def test_forget_and_retain():
     # Trilha 1 esquecida: reaparecer do outro lado não conta.
     assert counter.update(1, (150.0, 100.0)) is None
     assert counter.update(2, (150.0, 100.0)) is Direction.IN
+
+
+def test_person_first_seen_on_top_of_the_fence_is_counted():
+    from app.vision.geometry import LineCrossingCounter
+
+    fence = LineCrossingCounter((0.0, 100.0), (200.0, 100.0), inside_side=1, hysteresis=10.0)
+    assert fence.update(1, (100.0, 95.0)) is None  # surgiu dentro da zona morta, do lado de fora
+    assert fence.update(1, (100.0, 120.0)) is Direction.IN
+
+
+def test_end_tolerance_counts_who_scrapes_the_fence_end():
+    from app.vision.geometry import LineCrossingCounter
+
+    for tolerance, expected in ((0.0, None), (15.0, Direction.IN)):
+        fence = LineCrossingCounter((0.0, 100.0), (200.0, 100.0), 1, 5.0, tolerance)
+        fence.update(1, (210.0, 60.0))
+        assert fence.update(1, (210.0, 140.0)) is expected

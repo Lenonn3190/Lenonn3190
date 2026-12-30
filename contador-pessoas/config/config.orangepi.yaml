@@ -23,7 +23,8 @@ cameras:
     detector: rknn
     anchor: bottom
     frame_width: 640       # menos pixels = menos CPU para desenhar e gerar o JPEG
-    max_fps: 12
+    max_fps: 12            # análises por segundo
+    stream_fps: 12         # imagens por segundo no painel
 
 fences:
   - id: cerca-porta
@@ -48,7 +49,7 @@ tracker:
   min_hits: 2
 
 counting:
-  hysteresis_ratio: 0.02
+  hysteresis_ratio: 0.015
   clamp_occupancy_at_zero: true
 
 server:

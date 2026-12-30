@@ -224,12 +224,15 @@ class HogDetector:
 
 def build_detector(kind: str, config) -> Detector:
     """Fábrica de detectores a partir de ``AppConfig``."""
+    if kind in ("yolo", "rknn"):
+        # As detecções fracas também saem daqui; o rastreador decide o que fazer com elas.
+        confidence = min(config.yolo.confidence, config.tracker.low_confidence)
     if kind == "yolo":
         y = config.yolo
-        return YoloOnnxDetector(y.model_path, y.input_size, y.confidence, y.nms_threshold, y.layout)
+        return YoloOnnxDetector(y.model_path, y.input_size, confidence, y.nms_threshold, y.layout)
     if kind == "rknn":
         y = config.yolo
-        return RknnDetector(y.model_path, y.input_size, y.confidence, y.nms_threshold)
+        return RknnDetector(y.model_path, y.input_size, confidence, y.nms_threshold)
     if kind == "mog2":
         m = config.mog2
         return Mog2Detector(m.history, m.var_threshold, m.min_area_ratio, m.max_area_ratio)

@@ -97,7 +97,9 @@ class CameraConfig(BaseModel):
     # ou base da caixa/pés (câmera em ângulo).
     anchor: Literal["center", "bottom"] = "center"
     frame_width: int = Field(default=960, ge=160, le=3840)
-    max_fps: float = Field(default=15.0, gt=0, le=60)
+    max_fps: float = Field(default=15.0, gt=0, le=60)  # análises (detecção) por segundo
+    # Imagens por segundo no painel (webcam/stream); não depende da velocidade da detecção.
+    stream_fps: float = Field(default=25.0, gt=0, le=60)
     loop_file: bool = True
 
 
@@ -122,12 +124,19 @@ class TrackerConfig(BaseModel):
     max_distance_ratio: float = Field(default=0.12, gt=0, le=1)
     max_disappeared: int = Field(default=12, ge=1)
     min_hits: int = Field(default=3, ge=1, description="Quadros até a trilha ser confirmada")
+    # Tempo mínimo que uma pessoa encoberta continua com o mesmo número.
+    max_lost_seconds: float = Field(default=1.5, ge=0, le=10)
+    # Detecções fracas (entre este valor e yolo.confidence) só servem para manter
+    # quem já está sendo seguido; nunca criam uma pessoa nova.
+    low_confidence: float = Field(default=0.2, ge=0.05, le=0.99)
 
 
 class CountingConfig(BaseModel):
     # Zona morta em torno da cerca (fração da diagonal): evita contagens duplas
     # quando a pessoa para em cima da linha e a detecção "treme".
     hysteresis_ratio: float = Field(default=0.015, ge=0, le=0.2)
+    # "Tamanho da bolinha" nas pontas da cerca (fração da diagonal): quem passa raspando conta.
+    end_tolerance_ratio: float = Field(default=0.02, ge=0, le=0.2)
     clamp_occupancy_at_zero: bool = True
 
 

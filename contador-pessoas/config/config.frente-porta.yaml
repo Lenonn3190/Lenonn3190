@@ -21,7 +21,7 @@ cameras:
     source: "0"            # 0 = primeira webcam USB; troque por "1" se houver outra
     detector: yolo         # MOG2 não serve para câmera frontal (pessoas se sobrepõem)
     anchor: bottom         # o lado da cerca é decidido pela posição dos pés
-    frame_width: 960
+    frame_width: 640
     max_fps: 15
 
 fences:
@@ -49,7 +49,7 @@ tracker:
   min_hits: 3
 
 counting:
-  hysteresis_ratio: 0.02
+  hysteresis_ratio: 0.015
   clamp_occupancy_at_zero: true
 
 server:

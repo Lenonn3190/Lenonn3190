@@ -74,18 +74,29 @@ class LineCrossingCounter:
     b: Point
     inside_side: int  # +1 (direita) ou -1 (esquerda)
     hysteresis: float = 0.0
+    end_tolerance: float = 0.0  # px acrescentados a cada ponta da cerca
     _states: dict[int, _TrackSide] = field(default_factory=dict, init=False, repr=False)
+
+    def _reach(self) -> tuple[Point, Point]:
+        """Segmento que vale para a contagem: a cerca mais a tolerância nas pontas."""
+        dx, dy = self.b[0] - self.a[0], self.b[1] - self.a[1]
+        k = self.end_tolerance / (math.hypot(dx, dy) or 1.0)
+        return (self.a[0] - dx * k, self.a[1] - dy * k), (self.b[0] + dx * k, self.b[1] + dy * k)
 
     def update(self, track_id: int, point: Point) -> Direction | None:
         distance = signed_distance(point, self.a, self.b)
-        if abs(distance) <= self.hysteresis:
-            return None  # na zona morta: aguarda definição
         side = 1 if distance > 0 else -1
         previous = self._states.get(track_id)
+        if abs(distance) <= self.hysteresis:
+            if previous is None and distance != 0:
+                # Apareceu já em cima da cerca (saiu de trás da porta, por exemplo):
+                # guarda de que lado surgiu, senão a passagem dela nunca seria contada.
+                self._states[track_id] = _TrackSide(side, point)
+            return None  # na zona morta: aguarda definição
         self._states[track_id] = _TrackSide(side, point)
         if previous is None or previous.side == side:
             return None
-        if not segments_intersect(previous.point, point, self.a, self.b):
+        if not segments_intersect(previous.point, point, *self._reach()):
             return None  # trocou de lado passando fora da cerca
         return Direction.IN if side == self.inside_side else Direction.OUT
 

@@ -31,6 +31,7 @@ class OpenCVSource:
     def __init__(self, source: str, loop: bool = True) -> None:
         self._source: int | str = int(source) if source.isdigit() else source
         self._is_file = isinstance(self._source, str) and "://" not in self._source
+        self.live = not self._is_file  # read() espera o próximo quadro da câmera
         self._loop = loop
         self._cap: cv2.VideoCapture | None = None
         self._backoff = 1.0

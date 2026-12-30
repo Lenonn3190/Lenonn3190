@@ -70,6 +70,16 @@ class _FenceRuntime:
     flash_color: tuple[int, int, int] = COLOR_FENCE
 
 
+@dataclass(frozen=True)
+class _Marker:
+    """Pessoa rastreada, como a thread de vídeo precisa para desenhar."""
+
+    id: int
+    bbox: tuple[int, int, int, int]
+    velocity: tuple[float, float]
+    seen_at: float
+
+
 class CameraWorker(threading.Thread):
     def __init__(self, camera: CameraConfig, config_store: ConfigStore, service: OccupancyService) -> None:
         super().__init__(name=f"camera-{camera.id}", daemon=True)
@@ -84,9 +94,14 @@ class CameraWorker(threading.Thread):
         self._fences: list[_FenceRuntime] = []
         self._fence_version = -1
         self._frame_size: tuple[int, int] | None = None
+        self._pending_cond = threading.Condition()
+        self._pending: tuple[np.ndarray, float] | None = None  # quadro mais novo à espera de análise
+        self._overlay: list[_Marker] = []
+        self._detector_error: str | None = None
+        self.video_fps = 0.0
         self.status = "starting"
         self.error: str | None = None
-        self.fps = 0.0
+        self.fps = 0.0  # análises por segundo
 
     # ------------------------------------------------------------- interface
     def stop(self) -> None:
@@ -103,6 +118,7 @@ class CameraWorker(threading.Thread):
             "status": self.status,
             "error": self.error,
             "fps": round(self.fps, 1),
+            "video_fps": round(self.video_fps, 1),
             "detector": self.camera.detector,
             "frame_size": self._frame_size,
         }
@@ -121,23 +137,21 @@ class CameraWorker(threading.Thread):
             self._plain_viewers = max(0, self._plain_viewers + delta)
 
     # ------------------------------------------------------------------ loop
+    # Duas threads por câmera: esta lê a câmera e publica a imagem no ritmo dela; a de
+    # análise pega sempre o quadro MAIS RECENTE, detecta, rastreia e conta. Assim uma
+    # detecção lenta não trava o vídeo nem acumula atraso.
     def run(self) -> None:
         config = self._store.config
-        detector_error: str | None = None
-        try:
-            detector = build_detector(self.camera.detector, config)
-        except (DetectorError, cv2.error) as exc:
-            # Sem detector não há contagem, mas a imagem continua aparecendo (com um
-            # aviso), para dar para escolher a webcam e desenhar as cercas.
-            detector, detector_error = None, str(exc)
-            self._fail(detector_error)
         source: FrameSource = open_source(self.camera.source, self.camera.loop_file, self.camera.max_fps)
-        tracker: CentroidTracker | None = None
-        min_interval = 1.0 / self.camera.max_fps
+        # Webcam/stream ditam o próprio ritmo (read() espera o quadro); arquivo e simulação não.
+        live = getattr(source, "live", False)
+        read_interval = 0.0 if live else 1.0 / self.camera.max_fps
+        show_interval = 1.0 / self.camera.stream_fps if live else 0.0
         quality = [int(cv2.IMWRITE_JPEG_QUALITY), config.server.jpeg_quality]
-        self.status = "running" if detector else "error"
-        last_tick = time.perf_counter()
-
+        analysis = threading.Thread(target=self._analyse, name=f"analysis-{self.camera.id}", daemon=True)
+        analysis.start()
+        last_shown = float("-inf")
+        last_log = time.perf_counter()
         try:
             while not self._stop_event.is_set():
                 started = time.perf_counter()
@@ -145,53 +159,117 @@ class CameraWorker(threading.Thread):
                 if frame is None:
                     self.status = "reconnecting"
                     continue
-                if detector is not None:
-                    self.status, self.error = "running", None
+                captured = time.perf_counter()
+                if self.status == "reconnecting":
+                    self.status = "error" if self._detector_error else "running"
                 frame = self._resize(frame)
-                h, w = frame.shape[:2]
-                diagonal = math.hypot(w, h)
-                if tracker is None or self._frame_size != (w, h):
-                    self._frame_size = (w, h)
-                    t = config.tracker
-                    tracker = CentroidTracker(t.max_distance_ratio * diagonal, t.max_disappeared, t.min_hits)
-                    self._fence_version = -1
-                self._sync_fences(w, h, diagonal)
-
-                detections = detector.detect(frame) if detector is not None else []
-                tracker.update(detections)
-                confirmed = tracker.confirmed()
-                self._count(confirmed, {t.id for t in tracker.tracks})
-
-                jpegs: dict[str, bytes] = {}
-                self._draw_tracks(frame, confirmed)
-                if detector_error:  # aparece também no editor de cercas
-                    self._draw_warning(frame, detector_error)
-                if self._plain_viewers:
-                    ok, buffer = cv2.imencode(".jpg", frame, quality)
-                    if ok:
-                        jpegs["plain"] = buffer.tobytes()
-                self._draw_fences(frame)
-                ok, buffer = cv2.imencode(".jpg", frame, quality)
-                if ok:
-                    jpegs["full"] = buffer.tobytes()
-                with self._frame_cond:
-                    self._jpegs = jpegs
-                    self._frame_seq += 1
-                    self._frame_cond.notify_all()
-
-                now = time.perf_counter()
-                self.fps = 0.9 * self.fps + 0.1 * (1.0 / max(now - last_tick, 1e-6))
-                last_tick = now
-                remaining = min_interval - (now - started)
+                self._frame_size = (frame.shape[1], frame.shape[0])
+                with self._pending_cond:
+                    self._pending = (frame, captured)
+                    self._pending_cond.notify()
+                # Tolerância de 20%: câmera a 30 fps com limite de 25 não cai para 15.
+                if captured - last_shown >= show_interval * 0.8:
+                    if last_shown > 0:
+                        self.video_fps = 0.9 * self.video_fps + 0.1 / max(captured - last_shown, 1e-6)
+                    last_shown = captured
+                    self._publish(frame.copy(), captured, quality)
+                if captured - last_log > 60:
+                    last_log = captured
+                    log.info("Câmera %s: vídeo %.0f/s, análise %.0f/s", self.camera.id, self.video_fps, self.fps)
+                remaining = read_interval - (time.perf_counter() - started)
                 if remaining > 0:
                     self._stop_event.wait(remaining)
         except Exception as exc:  # noqa: BLE001 - registra e mantém o servidor de pé
             log.exception("Erro na câmera %s", self.camera.id)
             self._fail(str(exc))
         finally:
+            self._stop_event.set()
+            with self._pending_cond:
+                self._pending_cond.notify_all()
+            analysis.join(timeout=3)
             source.release()
             with self._frame_cond:
                 self._frame_cond.notify_all()
+
+    def _analyse(self) -> None:
+        config = self._store.config
+        detector = None
+        try:
+            detector = build_detector(self.camera.detector, config)
+            self.status = "running"
+        except (DetectorError, cv2.error) as exc:
+            # Sem detector não há contagem, mas a imagem continua aparecendo (com um
+            # aviso), para dar para escolher a webcam e desenhar as cercas.
+            self._detector_error = str(exc)
+            self._fail(self._detector_error)
+        tracker: CentroidTracker | None = None
+        size: tuple[int, int] | None = None
+        min_interval = 1.0 / self.camera.max_fps
+        last_tick = time.perf_counter()
+        try:
+            while not self._stop_event.is_set():
+                with self._pending_cond:
+                    self._pending_cond.wait_for(lambda: self._pending is not None or self._stop_event.is_set(), 1.0)
+                    pending, self._pending = self._pending, None
+                if pending is None:
+                    continue
+                started = time.perf_counter()
+                frame, captured = pending
+                h, w = frame.shape[:2]
+                diagonal = math.hypot(w, h)
+                if tracker is None or size != (w, h):
+                    size = (w, h)
+                    t = config.tracker
+                    tracker = CentroidTracker(
+                        t.max_distance_ratio * diagonal,
+                        t.max_disappeared,
+                        t.min_hits,
+                        t.max_lost_seconds,
+                        config.yolo.confidence if self.camera.detector in ("yolo", "rknn") else 0.0,
+                    )
+                    self._fence_version = -1
+                self._sync_fences(w, h, diagonal)
+                if detector is None:
+                    self._stop_event.wait(0.1)
+                    continue
+
+                tracker.update(detector.detect(frame), captured)
+                self._count(tracker.confirmed(), {t.id for t in tracker.tracks})
+                self._overlay = [
+                    _Marker(t.id, t.body, t.velocity, t.seen_at) for t in tracker.tracks if t.hits >= tracker.min_hits
+                ]
+
+                now = time.perf_counter()
+                self.fps = 0.9 * self.fps + 0.1 * (1.0 / max(now - last_tick, 1e-6))
+                last_tick = now
+                # Folga de meio quadro para não perder o próximo quadro da câmera à toa.
+                remaining = min_interval - (now - started) - 0.015
+                if remaining > 0:
+                    self._stop_event.wait(remaining)
+        except Exception as exc:  # noqa: BLE001 - o vídeo segue, com o aviso de que não está contando
+            log.exception("Erro na análise da câmera %s", self.camera.id)
+            self._detector_error = str(exc)
+            self._overlay = []
+            self._fail(str(exc))
+
+    def _publish(self, frame: np.ndarray, captured: float, quality: list[int]) -> None:
+        """Desenha o resultado mais recente da análise sobre o quadro atual e gera o JPEG."""
+        jpegs: dict[str, bytes] = {}
+        self._draw_tracks(frame, captured)
+        if self._detector_error:  # aparece também no editor de cercas
+            self._draw_warning(frame, self._detector_error)
+        if self._plain_viewers:
+            ok, buffer = cv2.imencode(".jpg", frame, quality)
+            if ok:
+                jpegs["plain"] = buffer.tobytes()
+        self._draw_fences(frame)
+        ok, buffer = cv2.imencode(".jpg", frame, quality)
+        if ok:
+            jpegs["full"] = buffer.tobytes()
+        with self._frame_cond:
+            self._jpegs = jpegs
+            self._frame_seq += 1
+            self._frame_cond.notify_all()
 
     # --------------------------------------------------------------- helpers
     def _fail(self, message: str) -> None:
@@ -201,7 +279,7 @@ class CameraWorker(threading.Thread):
     def _resize(self, frame: np.ndarray) -> np.ndarray:
         h, w = frame.shape[:2]
         target = self.camera.frame_width
-        if w == target:
+        if w <= target:  # ampliar só gastaria processador, sem ganhar detalhe
             return frame
         return cv2.resize(frame, (target, round(h * target / w)), interpolation=cv2.INTER_AREA)
 
@@ -211,6 +289,7 @@ class CameraWorker(threading.Thread):
             return
         config = self._store.config
         hysteresis = config.counting.hysteresis_ratio * diagonal
+        tolerance = config.counting.end_tolerance_ratio * diagonal
         runtimes = []
         for fence in config.fences_for_camera(self.camera.id):
             a = (fence.p1[0] * w, fence.p1[1] * h)
@@ -219,7 +298,7 @@ class CameraWorker(threading.Thread):
             runtimes.append(
                 _FenceRuntime(
                     fence,
-                    LineCrossingCounter(a, b, inside, hysteresis),
+                    LineCrossingCounter(a, b, inside, hysteresis, tolerance),
                     (int(a[0]), int(a[1])),
                     (int(b[0]), int(b[1])),
                 )
@@ -229,10 +308,13 @@ class CameraWorker(threading.Thread):
 
     def _count(self, confirmed, active_ids: set[int]) -> None:
         now = time.monotonic()
+        # O caminho inclui os pontos de antes da confirmação: quem cruza a cerca logo ao
+        # aparecer também é contado.
+        paths = [(track, track.take_path(self.camera.anchor)) for track in confirmed]
         for runtime in self._fences:
             runtime.counter.retain(active_ids)
-            for track in confirmed:
-                direction = runtime.counter.update(track.id, track.anchor(self.camera.anchor))
+            for track, point in ((track, point) for track, path in paths for point in path):
+                direction = runtime.counter.update(track.id, point)
                 if direction is None:
                     continue
                 fence = runtime.config
@@ -309,14 +391,21 @@ class CameraWorker(threading.Thread):
             cv2.putText(frame, text, (int(10 * scale), line_h * (i + 1)), cv2.FONT_HERSHEY_SIMPLEX,
                         0.55 * scale, (255, 255, 255), max(1, int(scale)), cv2.LINE_AA)
 
-    def _draw_tracks(self, frame: np.ndarray, confirmed) -> None:
+    def _draw_tracks(self, frame: np.ndarray, captured: float) -> None:
         scale = frame.shape[1] / 960
-        for track in confirmed:
+        for track in self._overlay:
+            age = captured - track.seen_at
+            if age > 0.4:  # falhas curtas de detecção não fazem a bolinha piscar
+                continue
+            # A análise é de um quadro um pouco mais antigo: adianta a marca pela velocidade.
+            lead = min(max(age, 0.0), 0.25)
             x, y, w, h = track.bbox
-            _corners(frame, track.bbox, COLOR_TRACK, max(2, round(2 * scale)))
-            ax, ay = track.anchor(self.camera.anchor)
-            cv2.circle(frame, (int(ax), int(ay)), max(5, round(7 * scale)), (20, 20, 20), -1, cv2.LINE_AA)
-            cv2.circle(frame, (int(ax), int(ay)), max(3, round(5 * scale)), COLOR_ANCHOR, -1, cv2.LINE_AA)
+            x, y = int(x + track.velocity[0] * lead), int(y + track.velocity[1] * lead)
+            h = max(min(h, frame.shape[0] - 1 - y), 1)
+            _corners(frame, (x, y, w, h), COLOR_TRACK, max(2, round(2 * scale)))
+            ball = (x + w // 2, y + h if self.camera.anchor == "bottom" else y + h // 2)
+            cv2.circle(frame, ball, max(8, round(14 * scale)), (20, 20, 20), -1, cv2.LINE_AA)
+            cv2.circle(frame, ball, max(6, round(11 * scale)), COLOR_ANCHOR, -1, cv2.LINE_AA)
             _label(frame, f"#{track.id}", (x, y - int(4 * scale)), 0.42 * scale, (255, 255, 255), (90, 40, 60))
 
 
